@@ -70,7 +70,7 @@ RecompRuntimeUiItem g_extra[] = {
 // Session rows: only when the runtime offers them (PsxMenuHost session_*).
 const char *const kPortChoices[] = {"Port 1", "Port 2"};
 const char *const kIresChoices[] = {"1x (Native)", "2x", "3x", "4x", "5x", "6x", "8x"};
-const char *const kAaChoices[] = {"Off", "FXAA", "FXAA (high quality)"};
+const char *const kAaChoices[] = {"Off", "FXAA", "FXAA (high quality)", "SMAA"};
 const char *const kSmoothChoices[] = {"Game default", "Smooth", "Sharp"};
 const char *const kTextureChoices[] = {"Game default", "Nearest", "Bilinear", "xBR"};
 const char *const kDitherChoices[] = {"Off (true colour)", "Console", "Fine"};
@@ -92,8 +92,9 @@ const RecompRuntimeUiItem g_session_rows[] = {
      "Steadier 3D: polygons stop wobbling and textures stop warping. Applies with a quick restart.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
     {"graphics.antialiasing", "Graphics", "Antialiasing",
-     "Smooth jagged edges of the finished picture.",
-     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kAaChoices, 3, nullptr},
+     "Smooth jagged edges of the finished picture. FXAA blurs along edges; SMAA follows "
+     "each edge's shape and also smooths long, shallow steps that FXAA leaves.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 3, 1, kAaChoices, 4, nullptr},
     {"graphics.crt_filter", "Graphics", "CRT filter",
      "A period TV look (colour and scanlines). Applies with a quick restart.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},

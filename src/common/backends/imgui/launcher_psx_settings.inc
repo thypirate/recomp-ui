@@ -56,7 +56,7 @@ static const PsxPresetValue kPsxPreset[] = {
     {"psx.enhancement.image-filtering", "image-filtering", "fmv_filtering", "nearest", "bicubic"},
     {kPsxSettingsPackage, nullptr, "video.geometry_correction", "false", "true"},
     {kPsxSettingsPackage, nullptr, "video.perspective_texturing", "false", "true"},
-    {kPsxSettingsPackage, nullptr, "video.antialiasing_mode", "off", "fxaa_hq"},
+    {kPsxSettingsPackage, nullptr, "video.antialiasing_mode", "off", "smaa"},
     {kPsxSettingsPackage, nullptr, "video.dithering", "on", "fine"},
     {kPsxSettingsPackage, nullptr, "video.texture_lod", "off", "mipmap"},
     {kPsxSettingsPackage, nullptr, "video.anisotropic_filtering", "1", "16"},
