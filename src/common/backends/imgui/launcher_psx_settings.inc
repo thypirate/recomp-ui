@@ -49,6 +49,9 @@ static bool psx_choice_has(LauncherModel* m, const RecompLauncherCModFeature& f,
 }
 
 // ---- Picture presets -------------------------------------------------------
+/* A null `best` leaves the player's own choice in Best: bloom and the
+ * post-effect preset are a matter of taste, not quality, so Best keeps a
+ * colour preset the player picked; Faithful still turns both off. */
 struct PsxPresetValue { const char *package, *feature, *option, *faithful, *best; };
 static const PsxPresetValue kPsxPreset[] = {
     {"psx.enhancement.image-filtering", "image-filtering", "smoothing", "sharp", "smooth"},
@@ -62,8 +65,8 @@ static const PsxPresetValue kPsxPreset[] = {
     {kPsxSettingsPackage, nullptr, "video.anisotropic_filtering", "1", "16"},
     {kPsxSettingsPackage, nullptr, "video.fmv_chroma_smoothing", "false", "true"},
     {kPsxSettingsPackage, nullptr, "video.accurate_blending", "true", "true"},
-    {kPsxSettingsPackage, nullptr, "video.bloom", "0", "0"},
-    {kPsxSettingsPackage, nullptr, "video.post_shader", "", ""},
+    {kPsxSettingsPackage, nullptr, "video.bloom", "0", nullptr},
+    {kPsxSettingsPackage, nullptr, "video.post_shader", "", nullptr},
     {kPsxSettingsPackage, nullptr, "video.supersample", "1", "1"},
 };
 // The internal resolution when the host has no native resolution list.
@@ -100,7 +103,7 @@ static bool psx_native_resolution_preset(LauncherModel* m) {
 static bool psx_preset_entry(LauncherModel* m, const PsxPresetValue& item,
                              RecompLauncherCModFeature& f, RecompLauncherCModOption& o) {
     return psx_find_option(m,item.package,item.feature,item.option,f,o) && !o.disabled &&
-           psx_choice_has(m,f,o,item.faithful) && psx_choice_has(m,f,o,item.best);
+           psx_choice_has(m,f,o,item.faithful) && (!item.best || psx_choice_has(m,f,o,item.best));
 }
 template <typename Fn> static int psx_preset_each(LauncherModel* m, Fn&& fn) {
     int count=0;
@@ -129,7 +132,7 @@ static int psx_current_preset(LauncherModel* m) {
     psx_preset_each(m,[&](const PsxPresetValue& item,const RecompLauncherCModFeature&,
                           const RecompLauncherCModOption& o) {
         faithful &= !strcmp(o.value,item.faithful);
-        best &= !strcmp(o.value,item.best);
+        best &= !item.best || !strcmp(o.value,item.best);
         return true;
     });
     if (psx_native_resolution_preset(m)) {
@@ -154,7 +157,8 @@ static bool psx_apply_preset(LauncherModel* m, bool best) {
     const auto* p=m->mods;
     const int written=psx_preset_each(m,[&](const PsxPresetValue& item,const RecompLauncherCModFeature& f,
                                              const RecompLauncherCModOption& o) {
-        return p->feature_set_option(p->ctx,f.package_id,f.id,o.id,best?item.best:item.faithful)!=0;
+        const char* value=best?item.best:item.faithful;
+        return !value || p->feature_set_option(p->ctx,f.package_id,f.id,o.id,value)!=0;
     });
     if (written<0) { mod_note_error(m); return false; } // Never label a partial/rejected write as a preset.
     auto set_switch=[&](const PsxPresetSwitch& item) {
@@ -186,7 +190,8 @@ static void draw_psx_presets(LauncherModel* m) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ImGui::BeginTooltip(); ImGui::PushTextWrapPos(px(360));
         ImGui::TextUnformatted("Faithful: native resolution, 4:3, original geometry, nearest filtering and PS1 dithering.\n"
-            "Best: high resolution, corrected geometry/textures and higher-quality filtering. More GPU work; hardware may limit resolution.\n"
+            "Best: high resolution, corrected geometry/textures and higher-quality filtering. More GPU work; hardware may limit resolution. "
+            "Best keeps your bloom and post-effect preset; Faithful turns them off.\n"
             "Both use 4:3 and keep original game timing and motion. A preset sets only the settings this game offers. "
             "Audio, bindings, cards and game-specific tuning are retained. "
             "Applies next launch; explicit command-line and environment overrides still win.");
