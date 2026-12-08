@@ -1,4 +1,6 @@
 #include "consoles/psx/psx_binds.h"
+#include "consoles/psx/psx_pad_binds.h"
+#include "launcher_sdlcompat.h"
 #include "consoles/psx/psx_profile.h"
 #include "../src/common/launcher_ini.inc"
 
@@ -43,6 +45,37 @@ static int file_contains(const char *path, const char *needle)
     fclose(file);
     text[size] = '\0';
     return strstr(text, needle) != NULL;
+}
+
+static void test_pad_profile(const char *path)
+{
+    const char *guid = "0300fa675e040000ff02000000007801";
+    char label[64];
+    write_text(path, "[mapping]\nup = dpup, a\nls_up = lefty-\n");
+    rui_psx_pad_binds_init(path);
+    const int dpad_up = SDL_GetGamepadButtonFromString("dpup");
+    const int dpad_down = SDL_GetGamepadButtonFromString("dpdown");
+    require(dpad_up >= 0 && dpad_down >= 0, "SDL button names resolve");
+    rui_psx_pad_binds_set(path, guid, 0, 1, dpad_up, 0);
+    rui_psx_pad_binds_set(path, guid, 2, 1, dpad_up, 0);
+    rui_psx_pad_binds_set(path, guid, TEST_CROSS, 1, dpad_down, 0);
+    rui_psx_pad_binds_init(path);
+    rui_psx_pad_binds_label(path, guid, 2, label, sizeof label);
+    require(!strcmp(label, "dpleft"), "Left mis-captured as Up is healed on reload");
+    rui_psx_pad_binds_label(path, guid, 0, label, sizeof label);
+    require(!strcmp(label, "dpup"), "healing Left leaves Up alone");
+    rui_psx_pad_binds_label(path, guid, TEST_CROSS, label, sizeof label);
+    require(!strcmp(label, "dpdown"), "intentional Cross and D-pad Down overlap survives reload");
+    rui_psx_pad_binds_label(path, guid, 1, label, sizeof label);
+    require(!strcmp(label, "dpdown"), "Down keeps its default source");
+    rui_psx_pad_binds_label(path, "", 0, label, sizeof label);
+    require(!strcmp(label, "dpup, a"), "editing one profile preserves legacy source lists");
+    rui_psx_pad_binds_reset(path, guid);
+    rui_psx_pad_binds_init(path);
+    rui_psx_pad_binds_label(path, guid, 2, label, sizeof label);
+    require(!strcmp(label, "dpleft"), "reset restores that controller's default");
+    rui_psx_pad_binds_label(path, "", 0, label, sizeof label);
+    require(!strcmp(label, "dpup, a"), "reset leaves the global file mapping intact");
 }
 
 int main(int argc, char **argv)
@@ -206,6 +239,8 @@ int main(int argc, char **argv)
         rui_psx_binds_host_defaults(NULL, 0);
     }
     remove(path);
-    puts("PSX and host-owned dual-bind persistence tests passed");
+    test_pad_profile(path);
+    remove(path);
+    puts("PSX keyboard and gamepad persistence tests passed");
     return 0;
 }

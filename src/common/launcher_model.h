@@ -903,6 +903,8 @@ typedef struct {
     // A mouse button may be BOUND on stores that keep alternates (PSX). ImGui
     // opens capture on release, so the next down event is a deliberate bind.
     bool      capture_mouse_armed;
+    uint32_t  capture_back_pad;
+    uint32_t  capture_back_down_ms;
     bool      camera_capturing;  // capturing an enabled Voxel camera key
     int       capture_camera;    // LNG_CAMERA_* index
     bool      capture_assist;      // capture_btn indexes assist bindings
@@ -916,9 +918,11 @@ typedef struct {
     // Per-player GAMEPAD binding labels (has_pad_binds consoles only; e.g.
     // "dpup", "a", "leftx+", "(unbound)"). Parallel to binds[], filled by
     // launcher_binds.c's per-console bridge alongside the keyboard labels.
-    char      pad_binds[LNG_MAX_PLAYERS][LNG_MAX_BUTTONS][32];
+    char      pad_binds[LNG_MAX_PLAYERS][LNG_MAX_BUTTONS][256];
     char      pad_binds_alt[LNG_MAX_PLAYERS][LNG_MAX_BUTTONS][32];
     char      camera_binds[LNG_CAMERA_BIND_COUNT][32];
+    void (*keyboard_shortcuts)(const char*, const char**, size_t);
+    const char* keyboard_shortcut_names[512]; /* SDL scancode indices */
     char      hotkeys[LNG_HK_COUNT][32];    // [KeyMap] value strings, e.g. "Ctrl+R"
 } LauncherModel;
 

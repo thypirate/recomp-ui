@@ -467,6 +467,7 @@ int         g_pad_count = 0;
 // generates no event, so it can never drive the menu or press the focused
 // PLAY button. See the arming note in the event loop.
 static bool s_pad_nav_armed = false;
+static uint32_t s_pad_nav_release = 0;
 
 char        g_pick_buf[1024] = {};    // ROM picker result
 
@@ -7203,6 +7204,60 @@ static void assist_pad_label(const LauncherModel* m, int binding,
         snprintf(out, capacity, "%s", text);
 }
 
+// Decode input.ini sources for conflict display, including legacy aliases.
+static std::vector<int> psx_pad_sources(const char* label) {
+    std::vector<int> sources;
+    std::string list(label);
+    for (size_t start = 0; start < list.size();) {
+        const size_t comma = list.find(',', start);
+        std::string token = list.substr(start, comma - start);
+        start = comma == std::string::npos ? list.size() : comma + 1;
+        const size_t first = token.find_first_not_of(" \t");
+        if (first == std::string::npos) continue;
+        token = token.substr(first, token.find_last_not_of(" \t") - first + 1);
+        bool positive = token.back() != '-';
+        if (!positive || token.back() == '+') token.pop_back();
+        static const char* const aliases[][2] = {
+            {"view", "back"}, {"select", "back"}, {"menu", "start"},
+            {"lb", "leftshoulder"}, {"l1", "leftshoulder"},
+            {"rb", "rightshoulder"}, {"r1", "rightshoulder"},
+            {"lt", "lefttrigger"}, {"l2", "lefttrigger"},
+            {"rt", "righttrigger"}, {"r2", "righttrigger"},
+            {"dpadup", "dpup"}, {"dpaddown", "dpdown"},
+            {"dpadleft", "dpleft"}, {"dpadright", "dpright"},
+            {"lsright", "leftx+"}, {"lsleft", "leftx-"},
+            {"lsdown", "lefty+"}, {"lsup", "lefty-"},
+            {"rsright", "rightx+"}, {"rsleft", "rightx-"},
+            {"rsdown", "righty+"}, {"rsup", "righty-"},
+        };
+        for (const auto& alias : aliases) {
+            if (token != alias[0]) continue;
+            token = alias[1];
+            if (token.back() == '+' || token.back() == '-') {
+                positive = token.back() == '+';
+                token.pop_back();
+            }
+            break;
+        }
+        const int button = SDL_GetGamepadButtonFromString(token.c_str());
+        const int axis = SDL_GetGamepadAxisFromString(token.c_str());
+        if (button >= 0) sources.push_back(RECOMP_LAUNCHER_PAD_BUTTON(button));
+        else if (axis >= 0) sources.push_back(RECOMP_LAUNCHER_PAD_AXIS(axis, positive));
+    }
+    return sources;
+}
+
+static bool psx_pad_shortcut_uses(const LauncherModel* m, int action, int source) {
+    const int binding = m->s.assist_pad_bind[action];
+    if (!binding) return false;
+    if (binding == source) return true;
+    if (!RECOMP_LAUNCHER_PAD_IS_BUTTON(source)) return false;
+    const int button = RECOMP_LAUNCHER_PAD_BUTTON_CODE(source);
+    if (RECOMP_LAUNCHER_PAD_IS_BUTTON_COMBO(binding))
+        return button < 32 && ((uint32_t)RECOMP_LAUNCHER_PAD_BUTTON_COMBO_MASK(binding) & (1u << button));
+    return action != m->assist_direct_pad_bind_action && button == SDL_GAMEPAD_BUTTON_BACK;
+}
+
 /* The PSX runtime evaluates controller host shortcuts against PLAYER 1's
  * opened pad handle only, so with Player 1 on Keyboard / None, or its pad
  * unplugged, every controller shortcut is dead no matter what is bound.
@@ -8321,21 +8376,7 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
             (!strcmp(prof->id, "ps2") && prof->controller.has_pad_binds));
 
         // ---- PSX: bindings for whatever the player's input SOURCE is -------
-        // Column-major layout (top→bottom then next column) matching
-        // kPsxGamepadBindOrder, for the gamepad grid and the keyboard grid
-        // alike so switching source does not reshuffle the vocabulary.
-        //
-        // The gamepad grid used to be the ONLY thing this branch drew, and it
-        // renders only for a selected SDL GUID -- so picking Keyboard as the
-        // input source left the panel saying "select a gamepad" and offered no
-        // way to rebind the keyboard at all. Every other console reaches the
-        // generic keyboard grid in the else-branch below; PSX diverts here and
-        // so had lost it. Nothing else was missing: launcher_binds.c already
-        // fills m->binds / m->binds_alt for PSX from psxrecomp's own
-        // 24-scancode keybinds.ini, launcher_binds_set_button_slot() already
-        // persists back to it, launcher_binds_reset_player() already resets the
-        // keyboard map when no gamepad is selected, and the capture handler
-        // already accepts keys and mouse buttons into either slot.
+        // Both editors use the same PlayStation button order.
         if (is_psx) {
             const bool has_pad_src = m->s.player_src[p] == 2 &&
                                      m->s.player_gamepad_guid[p][0];
@@ -8344,39 +8385,32 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
             if (has_pad_src) ImGui::Text("GAMEPAD BINDINGS - PLAYER %d", p + 1);
             else             ImGui::Text("KEYBOARD BINDINGS - PLAYER %d", p + 1);
             ImGui::PopStyleColor();
-            // Both slots have a visible chip (see the grid below), so the
-            // hint only has to say how to edit them.
-            if (!has_pad_src) {
-                ImGui::SameLine();
-                ImGui::TextColored(col(th.text_muted),
-                    "  (click to rebind, right-click to clear; yellow = bound more than once)");
+            const bool capture = m->capturing && !m->capture_assist &&
+                m->capture_pad == has_pad_src && m->capture_btn >= 0 &&
+                m->capture_btn < LNG_PSX_PAD_BUTTON_COUNT;
+            if (capture) {
+                const char* label = spec.buttons[m->capture_btn].label;
+                if (m->map_all_wait_release)
+                    ImGui::TextWrapped("Release the button to map %s. Esc cancels.", label);
+                else if (has_pad_src)
+                    ImGui::TextWrapped("Map %s. Hold and release B/Circle or press Esc to cancel. Backspace clears.", label);
+                else
+                    ImGui::TextWrapped("Map %s. Esc or B/Circle cancels. Backspace clears.", label);
+            } else {
+                ImGui::TextWrapped("%s", has_pad_src
+                    ? "Select a binding and press a controller button."
+                    : "Select a binding and press a key. Right-click a binding to clear it.");
             }
+            ImGui::TextColored(col(th.warn), "Yellow bindings share an input or runtime shortcut.");
             ImGui::Spacing();
 
             if (!has_pad_src) {
-                // Same shape as the gamepad grid below: a fixed 3x8, filled
-                // column-major down kPsxGamepadBindOrder, one muted LABEL and
-                // one bind CHIP per row. Reading a bind list is a vertical
-                // scan, so the eye must go top->bottom within a column, not
-                // left->right across three unrelated inputs; and switching
-                // Input source must not reshuffle the vocabulary under the
-                // player's cursor.
-                //
-                // Every input shows BOTH of its keyboard binds: the primary and
-                // the ALTERNATE (slot 1; a key or a mouse button). A hidden
-                // alternate still asserts at runtime, so an invisible second
-                // bind is a control the player cannot see or reason about --
-                // two visible chips make the whole mapping readable at a
-                // glance. Left-click a chip to rebind that slot, right-click
-                // it to clear it: without a per-slot clear the only way to
-                // drop one bind was Reset to Defaults, which wipes the whole
-                // player.
+                // Show both slots so every input that can reach the game is visible.
                 float label_col_w = px(90.0f);
                 for (int i = 0; i < LNG_PSX_PAD_BUTTON_COUNT; ++i) {
                     float w = ImGui::CalcTextSize(spec.buttons[i].label).x + px(20.0f);
                     if (w > label_col_w) label_col_w = w;
                 }
-                const float chip_w = px(112.0f);
                 const float chip_gap = px(6.0f);
                 // Duplicate-bind detection across this player's table, both
                 // slots. Duplicates stay ALLOWED (one key on two inputs is a
@@ -8391,16 +8425,16 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                     }
                     return n;
                 };
-                const float cell_w = label_col_w + 2.0f * chip_w + chip_gap + px(16.0f);
-                if (ImGui::BeginTable("psx_key_binds", LNG_PSX_GAMEPAD_BIND_COLS,
-                                      ImGuiTableFlags_SizingFixedFit)) {
-                    for (int c = 0; c < LNG_PSX_GAMEPAD_BIND_COLS; ++c)
-                        ImGui::TableSetupColumn(nullptr,
-                            ImGuiTableColumnFlags_WidthFixed, cell_w);
-                    for (int row = 0; row < LNG_PSX_GAMEPAD_BIND_ROWS; ++row) {
-                        for (int c = 0; c < LNG_PSX_GAMEPAD_BIND_COLS; ++c) {
-                            const int order_i = c * LNG_PSX_GAMEPAD_BIND_ROWS + row;
-                            const int b = kPsxGamepadBindOrder[order_i];
+                const float available = ImGui::GetContentRegionAvail().x;
+                const float min_group = label_col_w + px(164.0f) + chip_gap + px(16.0f);
+                const int columns = std::clamp((int)(available / min_group), 1, (int)LNG_PSX_GAMEPAD_BIND_COLS);
+                const int rows = LNG_PSX_PAD_BUTTON_COUNT / columns;
+                const float chip_w = (available / columns - 2.0f * ImGui::GetStyle().CellPadding.x
+                    - label_col_w - chip_gap - px(16.0f)) / 2.0f;
+                if (ImGui::BeginTable("psx_key_binds", columns, ImGuiTableFlags_SizingStretchSame)) {
+                    for (int row = 0; row < rows; ++row) {
+                        for (int c = 0; c < columns; ++c) {
+                            const int b = kPsxGamepadBindOrder[c * rows + row];
                             ImGui::TableNextColumn();
                             ImGui::PushID(b);
                             bind_row_label(spec.buttons[b].label,
@@ -8418,19 +8452,25 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                                 if (!lbl || !lbl[0]) lbl = "(unbound)";
                                 const bool unbound = strcmp(lbl, "(unbound)") == 0;
                                 const bool dup = !cap && bind_dup_count(lbl) > 1;
-                                const char* chip = cap ? "[ press... ]"
+                                const int scan = unbound ? 0 : (int)SDL_GetScancodeFromName(lbl);
+                                const char* shortcut = scan > 0 && scan < IM_ARRAYSIZE(m->keyboard_shortcut_names)
+                                    ? m->keyboard_shortcut_names[scan] : nullptr;
+                                const bool warn = !cap && (dup || shortcut);
+                                const char* chip = cap ? "Press a key"
                                                  : (slot && unbound) ? "-"
                                                                      : lbl;
+                                char button[80];
+                                snprintf(button, sizeof button, "%s###bind", chip);
                                 if (cap) ImGui::PushStyleColor(ImGuiCol_Button, col(th.accent));
-                                else if (dup)
+                                else if (warn)
                                     ImGui::PushStyleColor(ImGuiCol_Text, col(th.warn));
                                 else if (slot && unbound)
                                     ImGui::PushStyleColor(ImGuiCol_Text, col(th.text_muted));
-                                if (ImGui::Button(chip, ImVec2(chip_w, 0))) {
+                                if (ImGui::Button(button, ImVec2(chip_w, 0))) {
                                     m->map_all_active = false;
                                     launcher_model_begin_capture_slot(m, b, slot);
                                 }
-                                if (cap || dup || (slot && unbound)) ImGui::PopStyleColor();
+                                if (cap || warn || (slot && unbound)) ImGui::PopStyleColor();
                                 // Clear on RELEASE, not IsItemClicked (press): a
                                 // capture in progress swallows mouse events, and
                                 // a press-triggered action would leave ImGui
@@ -8441,7 +8481,7 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                                     launcher_binds_set_button_slot(
                                         m, m->cfg_player + 1, b, slot, 0);
                                 }
-                                if (ImGui::IsItemHovered() && !cap) {
+                                if ((ImGui::IsItemHovered() || ImGui::IsItemFocused()) && !cap) {
                                     // Name the other inputs sharing this key.
                                     char also[160] = "";
                                     if (dup) {
@@ -8459,15 +8499,11 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                                             used += (size_t)w;
                                         }
                                     }
-                                    if (dup && also[0])
-                                        ImGui::SetTooltip("%s bind: %s\n"
-                                            "Also bound to: %s\n"
-                                            "Click to rebind (key or mouse button), right-click to clear",
-                                            slot ? "Alternate" : "Primary", lbl, also);
-                                    else
-                                        ImGui::SetTooltip("%s bind: %s\n"
-                                            "Click to rebind (key or mouse button), right-click to clear",
-                                            slot ? "Alternate" : "Primary", lbl);
+                                    ImGui::BeginTooltip();
+                                    ImGui::Text("%s binding · %s", slot ? "Alternate" : "Primary", lbl);
+                                    if (also[0]) ImGui::Text("Also bound to %s", also);
+                                    if (shortcut) ImGui::Text("Also used by the %s runtime shortcut", shortcut);
+                                    ImGui::EndTooltip();
                                 }
                                 ImGui::PopID();
                             }
@@ -8487,18 +8523,6 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                 // only thing left to save is a profile, under a name.
                 draw_kb_profile_row(m, th, p);
                 draw_kb_load_file_button(m, p);
-                if (m->capturing && !m->capture_pad && !m->capture_assist) {
-                    const char* label =
-                        (m->capture_btn >= 0 &&
-                         m->capture_btn < LNG_PSX_PAD_BUTTON_COUNT)
-                            ? spec.buttons[m->capture_btn].label : "?";
-                    ImGui::TextColored(col(th.warn),
-                        "Map %s to %s (Esc cancels, Backspace unbinds)%s",
-                        m->capture_slot == 1 ? "an alternate key / mouse button"
-                                             : "a key",
-                        label,
-                        m->map_all_active ? " — Map All" : "");
-                }
                 draw_kb_profile_notes(th);
             } else {
                 float label_col_w = px(90.0f);
@@ -8506,17 +8530,19 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                     float w = ImGui::CalcTextSize(spec.buttons[i].label).x + px(20.0f);
                     if (w > label_col_w) label_col_w = w;
                 }
-                const float chip_w = px(140.0f);
-                const float cell_w = label_col_w + chip_w + px(16.0f);
-                if (ImGui::BeginTable("psx_pad_binds", LNG_PSX_GAMEPAD_BIND_COLS,
-                                      ImGuiTableFlags_SizingFixedFit)) {
-                    for (int c = 0; c < LNG_PSX_GAMEPAD_BIND_COLS; ++c)
-                        ImGui::TableSetupColumn(nullptr,
-                            ImGuiTableColumnFlags_WidthFixed, cell_w);
-                    for (int row = 0; row < LNG_PSX_GAMEPAD_BIND_ROWS; ++row) {
-                        for (int c = 0; c < LNG_PSX_GAMEPAD_BIND_COLS; ++c) {
-                            const int order_i = c * LNG_PSX_GAMEPAD_BIND_ROWS + row;
-                            const int b = kPsxGamepadBindOrder[order_i];
+                const float available = ImGui::GetContentRegionAvail().x;
+                const float min_group = label_col_w + px(120.0f) + px(16.0f);
+                const int columns = std::clamp((int)(available / min_group), 1, (int)LNG_PSX_GAMEPAD_BIND_COLS);
+                const int rows = LNG_PSX_PAD_BUTTON_COUNT / columns;
+                const float chip_w = std::max(px(1.0f), available / columns
+                    - 2.0f * ImGui::GetStyle().CellPadding.x - label_col_w - px(16.0f));
+                std::vector<int> sources[LNG_PSX_PAD_BUTTON_COUNT];
+                for (int i = 0; i < LNG_PSX_PAD_BUTTON_COUNT; ++i)
+                    sources[i] = psx_pad_sources(m->pad_binds[p][i]);
+                if (ImGui::BeginTable("psx_pad_binds", columns, ImGuiTableFlags_SizingStretchSame)) {
+                    for (int row = 0; row < rows; ++row) {
+                        for (int c = 0; c < columns; ++c) {
+                            const int b = kPsxGamepadBindOrder[c * rows + row];
                             ImGui::TableNextColumn();
                             ImGui::PushID(b);
                             bind_row_label(spec.buttons[b].label,
@@ -8529,11 +8555,34 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                             const char* pl = m->pad_binds[p][b][0]
                                                ? m->pad_binds[p][b]
                                                : "(unbound)";
+                            std::string duplicates, shortcuts;
+                            for (int i = 0; i < LNG_PSX_PAD_BUTTON_COUNT; ++i) {
+                                if (i == b) continue;
+                                for (int source : sources[b]) {
+                                    if (std::find(sources[i].begin(), sources[i].end(), source) == sources[i].end())
+                                        continue;
+                                    if (!duplicates.empty()) duplicates += ", ";
+                                    duplicates += spec.buttons[i].label;
+                                    break;
+                                }
+                            }
+                            if (p == 0 && m->assist_binding_labels) {
+                                for (int action = 0; action < m->assist_binding_count; ++action) {
+                                    for (int source : sources[b]) {
+                                        if (!psx_pad_shortcut_uses(m, action, source)) continue;
+                                        if (!shortcuts.empty()) shortcuts += ", ";
+                                        shortcuts += m->assist_binding_labels[action];
+                                        break;
+                                    }
+                                }
+                            }
+                            const bool warn = !cap && (!duplicates.empty() || !shortcuts.empty());
                             if (cap) ImGui::PushStyleColor(ImGuiCol_Button, col(th.accent));
-                            const char* chip = wait_rel ? "[ release button... ]"
-                                              : cap     ? "[ press a button... ]"
-                                                        : pl;
-                            if (ImGui::Button(chip, ImVec2(chip_w, 0))) {
+                            else if (warn) ImGui::PushStyleColor(ImGuiCol_Text, col(th.warn));
+                            const char* chip = wait_rel ? "Release button" : cap ? "Press a button" : pl;
+                            char button[sizeof m->pad_binds[0][0] + sizeof "###bind" - 1];
+                            snprintf(button, sizeof button, "%s###bind", chip);
+                            if (ImGui::Button(button, ImVec2(chip_w, 0))) {
                                 m->map_all_active = false;
                                 m->map_all_wait_release = false;
                                 launcher_model_begin_pad_capture(m, b);
@@ -8544,7 +8593,14 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                                         m->player_pad_id[p]))
                                     m->map_all_wait_release = true;
                             }
-                            if (cap) ImGui::PopStyleColor();
+                            if (cap || warn) ImGui::PopStyleColor();
+                            if ((ImGui::IsItemHovered() || ImGui::IsItemFocused()) && !cap) {
+                                ImGui::BeginTooltip();
+                                ImGui::TextUnformatted(pl);
+                                if (!duplicates.empty()) ImGui::Text("Also bound to %s", duplicates.c_str());
+                                if (!shortcuts.empty()) ImGui::Text("Also used by runtime shortcuts · %s", shortcuts.c_str());
+                                ImGui::EndTooltip();
+                            }
                             ImGui::PopID();
                         }
                     }
@@ -8565,30 +8621,23 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                 {
                     const float save_w = px(120.0f);
                     const float right = ImGui::GetWindowContentRegionMax().x;
+                    const char* saved = "Input Profile Saved!";
+                    const float saved_x = right - save_w - px(16.0f) - ImGui::CalcTextSize(saved).x;
+                    const bool show_saved = ImGui::GetTime() < s_profile_saved_until;
+                    const bool saved_fits = saved_x >= ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + px(8.0f);
+                    if (show_saved && saved_fits) {
+                        ImGui::SameLine(saved_x);
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextColored(col(th.accent2), "%s", saved);
+                    }
                     ImGui::SameLine(right - save_w);
                     if (ImGui::Button("Save Profile", ImVec2(save_w, 0))) {
                         launcher_binds_save_psx_gamepad(m, p + 1);
                         s_profile_saved_until = ImGui::GetTime() + 2.5;
                     }
+                    if (show_saved && !saved_fits)
+                        ImGui::TextColored(col(th.accent2), "%s", saved);
                 }
-                if (m->capturing && m->capture_pad && !m->capture_assist) {
-                    const char* label =
-                        (m->capture_btn >= 0 &&
-                         m->capture_btn < LNG_PSX_PAD_BUTTON_COUNT)
-                            ? spec.buttons[m->capture_btn].label : "?";
-                    if (m->map_all_wait_release) {
-                        ImGui::TextColored(col(th.warn),
-                            "Release Button (Esc cancels, Backspace unbinds)%s",
-                            m->map_all_active ? " — Map All" : "");
-                    } else {
-                        ImGui::TextColored(col(th.warn),
-                            "Map an input to %s (Esc cancels, Backspace unbinds)%s",
-                            label,
-                            m->map_all_active ? " — Map All" : "");
-                    }
-                }
-                if (ImGui::GetTime() < s_profile_saved_until)
-                    ImGui::TextColored(col(th.accent2), "Input Profile Saved!");
             }
         } else {
         // Alternate binds per input (N64's input.cfg keeps two; SNES/GBA
@@ -17720,8 +17769,11 @@ bool try_capture(LauncherModel* m, const SDL_Event& ev) {
     const bool host_player_binds = m->settings_bindings &&
         !(capture_profile && capture_profile->id && !std::strcmp(capture_profile->id, "psx"));
 
-    // ESC cancels any capture — keyboard, pad, or hotkey.
-    if (ev.type == SDL_EVENT_KEY_DOWN && LNG_EVKEY(ev) == SDLK_ESCAPE) {
+    const bool psx_gameplay_key = m->capturing && !m->capture_pad && !m->capture_assist &&
+        capture_profile && capture_profile->id && !strcmp(capture_profile->id, "psx");
+    const bool pad_cancel = psx_gameplay_key && ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP &&
+        LNG_EVGBTN(ev) == SDL_GAMEPAD_BUTTON_EAST;
+    if (pad_cancel || (ev.type == SDL_EVENT_KEY_DOWN && LNG_EVKEY(ev) == SDLK_ESCAPE)) {
         launcher_model_cancel_capture(m);
         launcher_model_cancel_hk_capture(m);
         launcher_model_cancel_camera_capture(m);
@@ -17858,6 +17910,7 @@ bool try_capture(LauncherModel* m, const SDL_Event& ev) {
                 m->map_all_wait_release = false;
         };
         auto commit_pad = [&](int kind, int code, int axis_dir) {
+            if (psx_cap) s_pad_nav_release = selected_instance;
             if (host_player_binds)
                 launcher_model_set_captured_pad(m, kind == LNG_PADBIND_BUTTON
                     ? RECOMP_LAUNCHER_PAD_BUTTON(code)
@@ -17870,45 +17923,33 @@ bool try_capture(LauncherModel* m, const SDL_Event& ev) {
             else
                 launcher_model_cancel_capture(m);
         };
-        auto expected_dpad_button = [](int slot) -> int {
-#if defined(LNG_SDL3)
-            switch (slot) {
-            case 0: return (int)SDL_GAMEPAD_BUTTON_DPAD_UP;
-            case 1: return (int)SDL_GAMEPAD_BUTTON_DPAD_DOWN;
-            case 2: return (int)SDL_GAMEPAD_BUTTON_DPAD_LEFT;
-            case 3: return (int)SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
-            default: return -1;
-            }
-#else
-            switch (slot) {
-            case 0: return (int)SDL_CONTROLLER_BUTTON_DPAD_UP;
-            case 1: return (int)SDL_CONTROLLER_BUTTON_DPAD_DOWN;
-            case 2: return (int)SDL_CONTROLLER_BUTTON_DPAD_LEFT;
-            case 3: return (int)SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
-            default: return -1;
-            }
-#endif
-        };
-        auto accepts_pad_button = [&](int slot, int button) -> bool {
-            if (!psx_cap) return true;
-            if (slot >= 0 && slot <= 3)
-                return button == expected_dpad_button(slot);
-            // Face/shoulders: ignore stray D-pad edges.
-            const int expect0 = expected_dpad_button(0);
-            const int expect3 = expected_dpad_button(3);
-            if (button >= expect0 && button <= expect3) return false;
+        // A short press maps East (B/Circle). Holding it lets a controller-only
+        // player cancel without reserving either East or the physical View button.
+        if (psx_cap && ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP &&
+            LNG_EVGBTN(ev) == SDL_GAMEPAD_BUTTON_EAST &&
+            m->capture_back_pad == (uint32_t)LNG_EVGBTNWHICH(ev) + 1) {
+            m->capture_back_pad = 0;
+            const uint32_t elapsed = (uint32_t)SDL_GetTicks() - m->capture_back_down_ms;
+            if (elapsed >= 550) launcher_model_cancel_capture(m);
+            else if (from_selected((uint32_t)LNG_EVGBTNWHICH(ev)))
+                commit_pad(LNG_PADBIND_BUTTON, SDL_GAMEPAD_BUTTON_EAST, 0);
             return true;
-        };
+        }
+        if (psx_cap && m->capture_back_pad) return true;
         if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
             if (m->map_all_wait_release) {
                 try_clear_release_wait((uint32_t)LNG_EVGBTNWHICH(ev));
                 return true;  // never bind while waiting for release
             }
-            if (from_selected((uint32_t)LNG_EVGBTNWHICH(ev))) {
-                const int btn = (int)LNG_EVGBTN(ev);
-                if (!accepts_pad_button(m->capture_btn, btn))
-                    return true;
-                commit_pad(LNG_PADBIND_BUTTON, btn, 0);
+            const uint32_t which = (uint32_t)LNG_EVGBTNWHICH(ev);
+            const int btn = (int)LNG_EVGBTN(ev);
+            if (from_selected(which)) {
+                if (psx_cap && btn == SDL_GAMEPAD_BUTTON_EAST) {
+                    m->capture_back_pad = which + 1;
+                    m->capture_back_down_ms = (uint32_t)SDL_GetTicks();
+                } else {
+                    commit_pad(LNG_PADBIND_BUTTON, btn, 0);
+                }
             }
             return true;
         }
@@ -17959,6 +18000,7 @@ bool try_capture(LauncherModel* m, const SDL_Event& ev) {
     /* Alternates already accept mouse buttons. Single-slot hosts opt in
      * through the launcher bridge. Capture opens on release, so the next
      * down event is deliberate. */
+    if (psx_gameplay_key && ev.type == SDL_EVENT_KEY_UP) return false;
     if (m->capturing && !m->capture_pad) {
         const SystemProfile* mprof = (const SystemProfile*)m->profile;
         const bool alt_store = mprof && mprof->controller.binds_per_input >= 2;
@@ -17990,7 +18032,7 @@ bool try_capture(LauncherModel* m, const SDL_Event& ev) {
     // A held key auto-repeats. Harmless for a single rebind (it commits the
     // same scancode twice) but during a keyboard Map All each repeat would
     // advance a step, racing 24 buttons past on one keypress.
-    if (m->capturing && m->map_all_active && LNG_EVKEYREPEAT(ev)) return true;
+    if (m->capturing && (psx_gameplay_key || m->map_all_active) && LNG_EVKEYREPEAT(ev)) return true;
     if (m->capturing) {
         // A store that keeps alternates per input must honour capture_slot.
         // N64's input.cfg is the one such store addressed by field rather than
@@ -18204,6 +18246,7 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
      * KEY would have to be physically held, and the window would not have
      * focus to receive it. */
     s_pad_nav_armed = false;
+    s_pad_nav_release = 0;
 #if defined(__ANDROID__)
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
 #endif
@@ -18360,6 +18403,7 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
     // reads the env var any more.
     bool first_present_marked = false;
 
+    uint32_t previous_dpad = 0, previous_dpad_instance = 0;
     while ((m->action == LNG_ACTION_NONE && !p->should_quit) ||
            provider_job_pending() || m->setup_preparing) {
         /* finish() joins before model/provider access, returning the borrowed
@@ -18406,6 +18450,12 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
 
         SDL_Event ev;
         if (SDL_WaitEventTimeout(&ev, 16)) do {
+            if (m->capture_back_pad && (LNG_EVFOCUSLOST(ev) ||
+                (ev.type == SDL_EVENT_GAMEPAD_REMOVED &&
+                 (uint32_t)LNG_EVGDEVICEWHICH(ev) + 1 == m->capture_back_pad))) {
+                m->capture_back_pad = 0;
+                m->capture_back_down_ms = 0;
+            }
             /* Window coordinates -> logical units, before anything reads the
              * event. No-op unless the platform layer synthesized the split. */
             scale_mouse_event(ev, p->input_scale);
@@ -18527,44 +18577,25 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
                     m->map_all_wait_release = false;
             }
 
-            // PSX D-pad poll fallback: some Windows Xbox backends miss
-            // GAMEPAD_BUTTON_DOWN for a cardinal; commit from live button state
-            // when capturing Up/Down/Left/Right and that exact bit is held.
-            if (m->capturing && m->capture_pad && !m->map_all_wait_release &&
-                m->capture_btn >= 0 && m->capture_btn <= 3) {
-                const SystemProfile* poll_prof = (const SystemProfile*)m->profile;
-                if (poll_prof && poll_prof->id && !strcmp(poll_prof->id, "psx")) {
-                    const uint32_t id = m->player_pad_id[m->cfg_player];
-                    if (id) {
-    #if defined(LNG_SDL3)
-                        static const int kExpect[4] = {
-                            (int)SDL_GAMEPAD_BUTTON_DPAD_UP,
-                            (int)SDL_GAMEPAD_BUTTON_DPAD_DOWN,
-                            (int)SDL_GAMEPAD_BUTTON_DPAD_LEFT,
-                            (int)SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
-                        };
-    #else
-                        static const int kExpect[4] = {
-                            (int)SDL_CONTROLLER_BUTTON_DPAD_UP,
-                            (int)SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-                            (int)SDL_CONTROLLER_BUTTON_DPAD_LEFT,
-                            (int)SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
-                        };
-    #endif
-                        const int expect = kExpect[m->capture_btn];
-                        const uint32_t mask = launcher_input_gamepad_button_mask(id);
-                        if (expect >= 0 && expect < 32 &&
-                            (mask & (uint32_t)(1u << expect))) {
-                            launcher_binds_set_pad_button(
-                                m, m->cfg_player + 1, m->capture_btn,
-                                LNG_PADBIND_BUTTON, expect, 0);
-                            if (m->map_all_active)
-                                launcher_model_map_all_advance(m);
-                            else
-                                launcher_model_cancel_capture(m);
-                        }
-                    }
-                }
+            // Some Xbox backends miss D-pad events. Use new physical
+            // presses as a fallback, even when mapping a non-D-pad row.
+            const uint32_t instance = selected_capture_pad_instance(m);
+            constexpr uint32_t dpad_mask = 0xFu << SDL_GAMEPAD_BUTTON_DPAD_UP;
+            const uint32_t held = instance
+                ? launcher_input_gamepad_button_mask(instance - 1) & dpad_mask : 0;
+            const uint32_t pressed = instance == previous_dpad_instance ? held & ~previous_dpad : 0;
+            previous_dpad = held;
+            previous_dpad_instance = instance;
+            if (pressed && m->capturing && m->capture_pad && !m->capture_assist &&
+                !m->map_all_wait_release && !m->capture_back_pad &&
+                m->profile && m->profile->id && !strcmp(m->profile->id, "psx")) {
+                int button = SDL_GAMEPAD_BUTTON_DPAD_UP;
+                while (!(pressed & (1u << button))) ++button;
+                launcher_binds_set_pad_button(m, m->cfg_player + 1, m->capture_btn,
+                                             LNG_PADBIND_BUTTON, button, 0);
+                s_pad_nav_release = instance;
+                if (m->map_all_active) launcher_model_map_all_advance(m);
+                else launcher_model_cancel_capture(m);
             }
 
         }
@@ -18585,8 +18616,10 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
          * and Enter still work while listening. */
         {
             ImGuiIO& nav_io = ImGui::GetIO();
+            if (s_pad_nav_release && launcher_input_gamepad_at_rest(s_pad_nav_release - 1))
+                s_pad_nav_release = 0;
             if (provider_job_pending() || m->capturing || m->hk_capturing || m->camera_capturing ||
-                automap_in_progress() || !s_pad_nav_armed)
+                automap_in_progress() || s_pad_nav_release || !s_pad_nav_armed)
                 nav_io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
             else
                 nav_io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;

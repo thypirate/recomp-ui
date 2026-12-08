@@ -126,8 +126,10 @@ static void parse_mapping_line(const RuiPadSpec* spec,
     if (b < 0) return;
     char vbuf[RUI_PAD_SRC_CAP];
     copy_str(vbuf, sizeof(vbuf), val);
-    char* comma = strchr(vbuf, ',');
-    if (comma) *comma = '\0';
+    if (!spec->preserve_source_lists) {
+        char* comma = strchr(vbuf, ',');
+        if (comma) *comma = '\0';
+    }
     char* s = vbuf;
     while (*s && isspace((unsigned char)*s)) ++s;
     size_t n = strlen(s);

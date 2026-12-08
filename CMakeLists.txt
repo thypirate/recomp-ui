@@ -424,7 +424,9 @@ if(BUILD_TESTING)
 
     add_executable(recomp-ui-psx-binds-test
         tests/psx_binds_test.c
-        src/consoles/psx/psx_binds.c)
+        src/consoles/psx/psx_binds.c
+        src/consoles/psx/psx_pad_binds.c
+        src/common/pad_binds.c)
     target_include_directories(recomp-ui-psx-binds-test PRIVATE
         src src/common src/consoles/psx)
     target_link_libraries(recomp-ui-psx-binds-test PRIVATE ${RUI_SDL_TARGET})

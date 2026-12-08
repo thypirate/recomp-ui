@@ -432,6 +432,13 @@ static const char* config_path(void) {
              ? g_launcher_config_path : "config.ini";
 }
 
+static void reload_keyboard_shortcuts(LauncherModel* m) {
+    if (!m->keyboard_shortcuts) return;
+    memset(m->keyboard_shortcut_names, 0, sizeof m->keyboard_shortcut_names);
+    m->keyboard_shortcuts(config_path(), m->keyboard_shortcut_names,
+        sizeof m->keyboard_shortcut_names / sizeof m->keyboard_shortcut_names[0]);
+}
+
 // Fill m->hotkeys[] from config.ini [KeyMap] (or defaults where absent).
 static void reload_hotkey_display(LauncherModel* m) {
     for (int h = 0; h < LNG_HK_COUNT; ++h)
@@ -503,6 +510,7 @@ void launcher_binds_set_assist_key(LauncherModel* m, int action, int scancode) {
     const char* name = scancode > 0 ? SDL_GetScancodeName((SDL_Scancode)scancode) : NULL;
     keymap_write(names[action], name && name[0] ? name : "None");
     m->s.assist_key_bind[action] = scancode;
+    reload_keyboard_shortcuts(m);
 }
 
 // ---- SNES config.ini [GamepadMap] bridge -----------------------------------
@@ -1006,6 +1014,7 @@ loaded:
     launcher_binds_refresh(m);
     launcher_binds_refresh_camera(m);
     reload_hotkey_display(m);
+    reload_keyboard_shortcuts(m);
 }
 
 void launcher_binds_refresh(LauncherModel* m) {
@@ -1897,4 +1906,5 @@ void launcher_binds_set_hotkey(LauncherModel* m, LngHotkey h, int keycode, int k
     // missing line keeps the default.
     keymap_write(kHotkeyKey[h], val[0] ? val : "None");
     copy_str(m->hotkeys[h], sizeof(m->hotkeys[h]), val[0] ? val : "(unbound)");
+    reload_keyboard_shortcuts(m);
 }

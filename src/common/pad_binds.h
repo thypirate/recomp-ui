@@ -28,7 +28,7 @@ extern "C" {
 
 #define RUI_PAD_MAX_KNOWN   16   // GUID profiles remembered per store
 #define RUI_PAD_MAX_BUTTONS 24   // PSX (24) is the widest console; SNES uses 12
-#define RUI_PAD_SRC_CAP     48
+#define RUI_PAD_SRC_CAP     256
 #define RUI_PAD_GUID_CAP    40
 #define RUI_PAD_NAME_CAP    64
 
@@ -62,6 +62,8 @@ typedef struct RuiPadSpec {
     // order, where the d-pad starts at index 4 — an offset, not a reordering:
     // that identity order is what n64_binds.c and the host both address by.
     int cardinal_first;
+    // Keep comma-separated source lists when the runtime supports them.
+    int preserve_source_lists;
 } RuiPadSpec;
 
 // Load `path` (or seed defaults). Forces a re-read even if already loaded.

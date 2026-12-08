@@ -39,6 +39,7 @@
 #define SDL_EVENT_GAMEPAD_BUTTON_DOWN   SDL_CONTROLLERBUTTONDOWN
 #define SDL_EVENT_GAMEPAD_BUTTON_UP     SDL_CONTROLLERBUTTONUP
 #define SDL_EVENT_GAMEPAD_AXIS_MOTION   SDL_CONTROLLERAXISMOTION
+#define SDL_EVENT_GAMEPAD_REMOVED       SDL_CONTROLLERDEVICEREMOVED
 #define SDL_EVENT_JOYSTICK_BUTTON_DOWN  SDL_JOYBUTTONDOWN
 #define SDL_EVENT_JOYSTICK_AXIS_MOTION  SDL_JOYAXISMOTION
 /* File drops. SDL2 names the path ev.drop.file and hands it to the caller to
@@ -60,12 +61,21 @@
 #define LNG_EVGAXIS(ev)     ((ev).caxis.axis)
 #define LNG_EVGAXISVAL(ev)  ((ev).caxis.value)
 #define LNG_EVGAXISWHICH(ev) ((ev).caxis.which)
+#define LNG_EVGDEVICEWHICH(ev) ((ev).cdevice.which)
+#define LNG_EVFOCUSLOST(ev) ((ev).type == SDL_WINDOWEVENT && (ev).window.event == SDL_WINDOWEVENT_FOCUS_LOST)
 // raw joystick events (jbutton/jaxis field names are the same in SDL2/SDL3)
 #define LNG_EVJBTN(ev)      ((ev).jbutton.button)
 #define LNG_EVJBTNWHICH(ev) ((ev).jbutton.which)
 #define LNG_EVJAXIS(ev)     ((ev).jaxis.axis)
 #define LNG_EVJAXISVAL(ev)  ((ev).jaxis.value)
 #define LNG_EVJAXISWHICH(ev) ((ev).jaxis.which)
+
+#define SDL_GAMEPAD_BUTTON_EAST SDL_CONTROLLER_BUTTON_B
+#define SDL_GAMEPAD_BUTTON_BACK SDL_CONTROLLER_BUTTON_BACK
+#define SDL_GAMEPAD_BUTTON_DPAD_UP SDL_CONTROLLER_BUTTON_DPAD_UP
+#define SDL_GAMEPAD_BUTTON_DPAD_RIGHT SDL_CONTROLLER_BUTTON_DPAD_RIGHT
+#define SDL_GetGamepadButtonFromString SDL_GameControllerGetButtonFromString
+#define SDL_GetGamepadAxisFromString SDL_GameControllerGetAxisFromString
 
 // button->name lookup
 #define SDL_GetGamepadStringForButton(b)  SDL_GameControllerGetStringForButton((SDL_GameControllerButton)(b))
@@ -91,6 +101,8 @@ typedef SDL_GameControllerAxis    LNG_GamepadAxis;
 #define LNG_EVGAXIS(ev)     ((ev).gaxis.axis)
 #define LNG_EVGAXISVAL(ev)  ((ev).gaxis.value)
 #define LNG_EVGAXISWHICH(ev) ((ev).gaxis.which)
+#define LNG_EVGDEVICEWHICH(ev) ((ev).gdevice.which)
+#define LNG_EVFOCUSLOST(ev) ((ev).type == SDL_EVENT_WINDOW_FOCUS_LOST)
 #define LNG_EVJBTN(ev)      ((ev).jbutton.button)
 #define LNG_EVJBTNWHICH(ev) ((ev).jbutton.which)
 #define LNG_EVJAXIS(ev)     ((ev).jaxis.axis)

@@ -52,6 +52,8 @@ static const RuiPadSpec kPsxPadSpec = {
     9,                                  /* the width shipped files already use */
     kPsxSeed,
     kPsxLegacyProbe,
+    0,
+    1,                                  /* runtime accepts multiple sources */
 };
 
 void rui_psx_pad_binds_init(const char* path) {

@@ -3116,7 +3116,11 @@ typedef struct RecompLauncherCGameInfo {
     const RecompLauncherCRomSourceProvider* rom_sources;
     /* NULL retains the existing native-save UI and import behavior. */
     const RecompLauncherCSaveImportProvider* save_imports;
+    /* Optional runtime shortcut names indexed by SDL scancode. Returned names
+     * must outlive the launcher call. The launcher zeroes the array first. */
+    void (*keyboard_shortcuts)(const char* config_path, const char** names, size_t count);
 } RecompLauncherCGameInfo;
+#define RECOMP_LAUNCHER_HAS_KEYBOARD_SHORTCUT_NAMES 1
 #define RECOMP_LAUNCHER_HAS_VIRTUAL_BUTTONS 1
 #define RECOMP_LAUNCHER_HAS_HOST_CARD_PATHS 1
 #define RECOMP_LAUNCHER_HAS_NATIVE_SAVE_BYTES 1
