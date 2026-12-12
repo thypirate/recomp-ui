@@ -73,7 +73,7 @@ static const char* kP1Defaults[LNG_BTN_COUNT] = {
 static const char* kHotkeyNames[] = {
     "Fullscreen", "Reset", "Pause", "Pause (dimmed)", "Fast-forward",
     "Window bigger", "Window smaller", "Volume up", "Volume down",
-    "FPS readout", "Toggle renderer",
+    "Performance display", "Toggle renderer",
     "Solar level up", "Solar level down", "Resume live solar",
     "Rewind", "Save states menu", "Open launcher", "Fast-forward toggle",
     "Quick save", "Quick load", "Screenshot"
