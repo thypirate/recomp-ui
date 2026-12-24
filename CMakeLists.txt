@@ -327,7 +327,7 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -E make_directory
                 "$<TARGET_FILE_DIR:recomp-ui-psx-asset-stage-probe>/assets/img"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${RUI_ASSETS}/consoles/n64/img/cart_red.tga"
+                "${RUI_ASSETS}/consoles/n64/img/cart_empty.tga"
                 "$<TARGET_FILE_DIR:recomp-ui-psx-asset-stage-probe>/assets/img/"
         VERBATIM)
     _recomp_ui_stage_assets(recomp-ui-psx-asset-stage-probe psx)

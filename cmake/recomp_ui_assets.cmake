@@ -17,46 +17,36 @@ set(_RUI_COMMON_IMG_ASSETS
     "${RUI_ASSETS}/common/img/verdict_none.tga"
     "${RUI_ASSETS}/common/img/flags.png")
 
+# No official game art or console logos: recomp-ui ships neither. A profile may
+# still name a brand file; the header draws no mark when that file is absent.
 set(_RUI_CONSOLE_ASSETS_snes
     "${RUI_ASSETS}/consoles/snes/img/pad.tga")
 
 set(_RUI_CONSOLE_ASSETS_psx
     "${RUI_ASSETS}/consoles/psx/img/pad_analog.tga"
     "${RUI_ASSETS}/consoles/psx/img/pad_digital.tga"
-    "${RUI_ASSETS}/consoles/psx/img/memcard.tga"
-    "${RUI_ASSETS}/consoles/psx/img/brand_psx.tga")
+    "${RUI_ASSETS}/consoles/psx/img/memcard.tga")
 
 set(_RUI_CONSOLE_ASSETS_gba
     "${RUI_ASSETS}/consoles/gba/img/pad_gba.tga")
 
 set(_RUI_CONSOLE_ASSETS_n64
     "${RUI_ASSETS}/consoles/n64/img/pad_n64.tga"
-    "${RUI_ASSETS}/consoles/n64/img/brand_n64.tga"
-    "${RUI_ASSETS}/consoles/n64/img/cart_empty.tga"
-    "${RUI_ASSETS}/consoles/n64/img/cart_red.tga"
-    "${RUI_ASSETS}/consoles/n64/img/cart_blue.tga"
-    "${RUI_ASSETS}/consoles/n64/img/cart_yellow.tga"
-    "${RUI_ASSETS}/consoles/n64/img/cart_green.tga"
-    "${RUI_ASSETS}/consoles/n64/img/cart_green.LICENSE.txt")
+    "${RUI_ASSETS}/consoles/n64/img/cart_empty.tga")
 
 # Hosts may provide a photographed Transfer Pak; its absence is supported.
 set(_RUI_CONSOLE_OPTIONAL_ASSETS_n64
     "${RUI_ASSETS}/consoles/n64/img/tpak_empty.tga")
 
 set(_RUI_CONSOLE_ASSETS_nes
-    "${RUI_ASSETS}/consoles/nes/img/pad_nes.tga"
-    "${RUI_ASSETS}/consoles/nes/img/brand_nes.tga")
+    "${RUI_ASSETS}/consoles/nes/img/pad_nes.tga")
 
 set(_RUI_CONSOLE_ASSETS_genesis
-    "${RUI_ASSETS}/consoles/genesis/img/pad_genesis.tga"
-    "${RUI_ASSETS}/consoles/genesis/img/brand_genesis.tga"
-    "${RUI_ASSETS}/consoles/genesis/img/boxart_sonic1.tga")
+    "${RUI_ASSETS}/consoles/genesis/img/pad_genesis.tga")
 
 set(_RUI_CONSOLE_ASSETS_gb
     "${RUI_ASSETS}/consoles/gb/img/pad_gb.tga"
-    "${RUI_ASSETS}/consoles/gb/img/pad_gbc.tga"
-    "${RUI_ASSETS}/consoles/gb/img/brand_gb.tga"
-    "${RUI_ASSETS}/consoles/gb/img/brand_gbc.tga")
+    "${RUI_ASSETS}/consoles/gb/img/pad_gbc.tga")
 
 # GBC uses the same runtime asset family as GB.
 set(_RUI_CONSOLE_ASSETS_gbc ${_RUI_CONSOLE_ASSETS_gb})
@@ -70,8 +60,7 @@ set(_RUI_CONSOLE_ASSETS_vb
 set(_RUI_CONSOLE_ASSETS_dreamcast)
 
 set(_RUI_CONSOLE_ASSETS_nds
-    "${RUI_ASSETS}/consoles/nds/img/pad_nds.tga"
-    "${RUI_ASSETS}/consoles/nds/img/brand_nds.tga")
+    "${RUI_ASSETS}/consoles/nds/img/pad_nds.tga")
 
 # CD-i uses host-owned title artwork and text branding; common chrome only.
 set(_RUI_CONSOLE_ASSETS_cdi "")
