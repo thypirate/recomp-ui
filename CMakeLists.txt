@@ -327,7 +327,7 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -E make_directory
                 "$<TARGET_FILE_DIR:recomp-ui-psx-asset-stage-probe>/assets/img"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${RUI_ASSETS}/consoles/n64/img/cart_red.tga"
+                "${RUI_ASSETS}/consoles/n64/img/cart_empty.tga"
                 "$<TARGET_FILE_DIR:recomp-ui-psx-asset-stage-probe>/assets/img/"
         VERBATIM)
     _recomp_ui_stage_assets(recomp-ui-psx-asset-stage-probe psx)
@@ -424,7 +424,9 @@ if(BUILD_TESTING)
 
     add_executable(recomp-ui-psx-binds-test
         tests/psx_binds_test.c
-        src/consoles/psx/psx_binds.c)
+        src/consoles/psx/psx_binds.c
+        src/consoles/psx/psx_pad_binds.c
+        src/common/pad_binds.c)
     target_include_directories(recomp-ui-psx-binds-test PRIVATE
         src src/common src/consoles/psx)
     target_link_libraries(recomp-ui-psx-binds-test PRIVATE ${RUI_SDL_TARGET})

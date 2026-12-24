@@ -67,7 +67,7 @@ Moved to mods in this change: screen model, scanlines (+ strength), smoothing
 (high-quality SPU), rewind (+ buffer, interval), perspective textures (PGXP
 Precision), dynamic resolution and internal resolution (Internal Resolution
 mod, Auto, minimum resolution and supersample factor included). Post Processing
-owns FXAA, bloom and custom shaders. PGXP offers independent geometry and
+owns anti-aliasing (FXAA, SMAA), bloom and custom shaders. PGXP offers independent geometry and
 perspective correction choices; CRT Filter offers explicit Raw output.
 Removed outright: Graphics preset, Sample rate (the
 runtime opens audio at its built-in rate; Volume stays), the Quick Settings

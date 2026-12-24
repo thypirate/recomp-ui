@@ -832,13 +832,12 @@ int main(int argc, char** argv) {
             // Preview a Sonic-class Genesis title: 2 players (both controller
             // cards, the 3-Button/6-Button pad-mode selector, and the KEY +
             // GAMEPAD rebind grid), widescreen ON so the "Extra cells / side"
-            // stepper is visible, real Sonic 1 box art, the SEGA GENESIS brand.
+            // stepper is visible. No box art ships, so the placeholder shows.
             // LNG_GAME picks which title, to show the SAVE row present vs absent:
             //   sonic1  (default) — no battery SRAM  -> no SAVE row
             //   sonic3k           — battery SRAM      -> SAVE row (Import/Clear)
             gi.region      = "USA";
             gi.num_players = 2;
-            gi.boxart_path = "assets/img/boxart_sonic1.tga";  // real cart art
             s.widescreen   = 1;      // reveals the Genesis widescreen-cells stepper
             s.window_scale = 3;
             const char* g = getenv("LNG_GAME");

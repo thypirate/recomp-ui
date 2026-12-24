@@ -199,7 +199,7 @@ static const LauncherI18nEntry kItalian[] = {
     {"Window smaller", "Finestra piu piccola"},
     {"Volume up", "Alza volume"},
     {"Volume down", "Abbassa volume"},
-    {"FPS readout", "Indicatore FPS"},
+    {"Performance display", "Indicatore prestazioni"},
     {"Toggle renderer", "Cambia renderer"},
     {"Save states menu", "Menu stati salvataggio"},
     {"Open launcher", "Apri launcher"},

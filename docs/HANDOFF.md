@@ -89,7 +89,7 @@ deeper PSX settings `7fbf0eb`; pad-mode + aspect `0af8918`; namespaced helpers
    registered but NOT yet in any profile's dashboard — it's the seam for the
    Phase-3 memcard card.
 6. **Real PSX assets already converted** into `assets/img/`: pad_analog.tga,
-   pad_digital.tga, disc.tga, memcard.tga, verdict_ok/warn/bad/none.tga,
+   pad_digital.tga, memcard.tga, verdict_ok/warn/bad/none.tga,
    check_on/off.tga, caret.tga (from `psxrecomp/runtime/launcher/assets/img`,
    32-bit alpha TGA). Box art: Ape Escape PS1 cover (libretro-thumbnails).
    The goofy hand-drawn SVG pad is GONE (user rejected it — use the real art).

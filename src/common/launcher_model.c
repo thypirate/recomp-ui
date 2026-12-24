@@ -73,7 +73,7 @@ static const char* kP1Defaults[LNG_BTN_COUNT] = {
 static const char* kHotkeyNames[] = {
     "Fullscreen", "Reset", "Pause", "Pause (dimmed)", "Fast-forward",
     "Window bigger", "Window smaller", "Volume up", "Volume down",
-    "FPS readout", "Toggle renderer",
+    "Performance display", "Toggle renderer",
     "Solar level up", "Solar level down", "Resume live solar",
     "Rewind", "Save states menu", "Open launcher", "Fast-forward toggle",
     "Quick save", "Quick load", "Screenshot"
@@ -706,6 +706,7 @@ void launcher_model_init(LauncherModel* m,
         m->assist_tools_note    = game->assist_tools_note;
         m->has_virtual_stylus   = game->has_virtual_stylus != 0;
         m->settings_bindings    = game->settings_bindings != 0;
+        m->keyboard_shortcuts   = game->keyboard_shortcuts;
         m->assist_binding_labels = game->assist_binding_labels;
         m->assist_pad_only = game->assist_pad_only != 0;
         m->assist_key_disabled_mask = game->assist_key_disabled_mask;
@@ -6514,6 +6515,7 @@ void launcher_model_begin_capture_slot(LauncherModel* m, int b, int slot) {
      * capture is already fully consumed by the time capturing is true.
      * Arm straight away: the next press is a deliberate new click. */
     m->capture_mouse_armed = true;
+    m->capture_back_pad = 0;
     m->capture_pad  = false;
     m->capture_assist = false;
 }
