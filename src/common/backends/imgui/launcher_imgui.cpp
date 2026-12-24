@@ -452,8 +452,12 @@ struct ArtworkGallery {
 LauncherTexture g_wordmark;
 // N64 Transfer Pak cartridge art, indexed by host cart_kind: [0] empty/unknown
 // (gray GB shell), [1] red, [2] blue, [3] yellow, [4] green. Loaded only for a
-// tpak game; real GB cart PNGs from the legacy launchers (assets/consoles/n64).
+// tpak game. recomp-ui ships only the empty shell; a host may stage the others,
+// and an absent one draws as the empty shell (cart_texture).
 LauncherTexture g_cart[5];
+const LauncherTexture& cart_texture(int art) {
+    return g_cart[art].id ? g_cart[art] : g_cart[0];
+}
 // Disc-verdict icons (verify.mode==1 systems, e.g. PSX) — keyed by
 // VerifyResult.verdict (0 none,1 ok,2 warn,3 bad); see draw_verdict_block().
 LauncherTexture g_verdict_ok, g_verdict_warn, g_verdict_bad, g_verdict_none;
@@ -4283,9 +4287,9 @@ static void pak_body_transfer(LauncherModel* m, const LauncherTheme& th, int por
             }
             return;
         }
-        image_fit_centered(g_cart[art], 120, 78, width);
+        image_fit_centered(cart_texture(art), 120, 78, width);
     } else {
-        image_fit_centered(g_cart[art], 120, 78, width);
+        image_fit_centered(cart_texture(art), 120, 78, width);
         const char* name = !has_cart ? ui_text("No cartridge")
                            : info.cart_label[0] ? info.cart_label
                            : rui_basename(m->s.tpak_rom_path[port]);
@@ -18347,8 +18351,8 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
                 asset((std::string("assets/img/") + bprof->wordmark_image).c_str()).c_str());
     }
     // Transfer Pak cartridge art (only a console with accessory ports needs
-    // it): real GB cart PNGs keyed by cart_kind, empty shell at index 0 (see
-    // g_cart / pak_body_transfer).
+    // it): keyed by cart_kind, empty shell at index 0. Only the empty shell ships
+    // (see g_cart / pak_body_transfer).
     if (launcher_model_pak_ports(m) > 0) {
         static const char* const kCartFiles[5] = {
             "cart_empty.tga", "cart_red.tga", "cart_blue.tga",

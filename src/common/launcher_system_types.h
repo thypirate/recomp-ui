@@ -175,7 +175,9 @@ typedef struct SystemProfile {
     int hide_audio_freq;
     // Per-console brand mark drawn in the header (top-left, next to the game
     // title). NULL => the shared default "brand_mark.tga"; a console sets this
-    // to ship its own logo (NES "brand_nes.tga", Genesis "brand_genesis.tga").
+    // to name its own (NES "brand_nes.tga", Genesis "brand_genesis.tga").
+    // recomp-ui ships no console logos: a named file that is absent draws no
+    // emblem, and a host may stage its own file under that name.
     // The N64 profile sets this to an EMPTY STRING "" to draw NO corner emblem
     // (header title starts flush-left). Appended so existing positional
     // profile rows zero-fill it.

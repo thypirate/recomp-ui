@@ -108,7 +108,7 @@ static const SystemProfile kSystemProfileGenesis = {
                               "Sega Genesis ROM (.bin/.md/.gen/.smd)" },
     /* renderer_labels   */ NULL,    // legacy Software/OpenGL pair
     /* hide_audio_freq   */ 0,       // Genesis shows the sample-rate cycle
-    /* brand             */ "brand_genesis.tga",   // SEGA GENESIS wordmark (top-left header)
+    /* brand             */ "brand_genesis.tga",   // optional, not shipped; absent => no mark
 };
 
 // ---- name aliases + ABI capability defaults -------------------------------------
