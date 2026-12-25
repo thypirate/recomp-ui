@@ -1,4 +1,5 @@
 #include "launcher_theme_overrides.h"
+#include "launcher_look.h"
 
 #include <ctype.h>
 #include <stddef.h>
@@ -37,6 +38,10 @@ static const OverrideToken k_tokens[LAUNCHER_THEME_OVERRIDE_TOKENS] = {
 
 static LauncherThemeOverrides g_game_overrides;
 static int g_game_overrides_loaded;
+static const RecompLauncherLook* g_look;
+
+void recomp_launcher_set_look(const RecompLauncherLook* look) { g_look = look; }
+const RecompLauncherLook* recomp_launcher_look(void) { return g_look; }
 
 static void trim(const char** begin, const char** end) {
     while (*begin < *end && isspace((unsigned char)**begin)) ++*begin;
@@ -149,5 +154,6 @@ void launcher_theme_apply_game_overrides(LauncherTheme* t) {
 LauncherTheme launcher_theme_for_game(const char* theme_name) {
     LauncherTheme t = launcher_theme_by_name(theme_name);
     launcher_theme_apply_game_overrides(&t);
+    if (g_look && g_look->theme) g_look->theme(g_look->context, &t);
     return t;
 }

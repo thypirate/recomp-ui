@@ -17,6 +17,7 @@
 #include "launcher_backend.h"
 #include "launcher_boot_timing.h"
 #include "launcher_theme_overrides.h"
+#include "launcher_look.h"
 #include "launcher_gl.h"
 #include "launcher_input.h"
 #include "launcher_netplay_delay.h"
@@ -1555,6 +1556,72 @@ static void merge_font_if_present(const char* path, float size, float density,
 
 // ---- DPI: rebuild fonts + re-derive style from an unscaled baseline ----------
 static void apply_theme_style(const LauncherTheme& th);
+
+// ---- a title's own look (launcher_look.h) ------------------------------------
+// A picture it paints, enlarged without smoothing: look->pixel units a pixel.
+struct LookPicture {
+    GLuint texture = 0;
+    int w = 0, h = 0;
+    bool ok = false;
+    std::vector<unsigned> argb;
+};
+LookPicture g_look_background, g_look_cover;
+
+void look_picture_free(LookPicture& p) {
+    if (p.texture) glDeleteTextures(1, &p.texture);
+    p = LookPicture{};
+}
+
+// Draws the picture over [origin, origin + size]; false when there is none.
+bool draw_look_picture(LookPicture& p, int (*paint)(void*, unsigned*, int, int), ImDrawList* dl,
+                       ImVec2 origin, ImVec2 size) {
+    const RecompLauncherLook* look = recomp_launcher_look();
+    if (!look || !paint || size.x < 1.0f || size.y < 1.0f) return false;
+    const float unit = (float)(look->pixel > 0 ? look->pixel : 1);
+    const int w = (int)std::ceil(size.x / unit), h = (int)std::ceil(size.y / unit);
+    if (w != p.w || h != p.h) {
+        p.w = w; p.h = h;
+        p.argb.assign((size_t)w * (size_t)h, 0xFF000000u);
+        p.ok = paint(look->context, p.argb.data(), w, h) != 0;
+        if (p.ok) {
+            for (unsigned& c : p.argb)  // 0xAARRGGBB -> the bytes R, G, B, A
+                c = (c & 0xFF00FF00u) | (c & 0xFFu) << 16 | (c >> 16 & 0xFFu);
+            if (!p.texture) glGenTextures(1, &p.texture);
+            glBindTexture(GL_TEXTURE_2D, p.texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, p.argb.data());
+        }
+    }
+    if (!p.ok) return false;
+    dl->AddImage((ImTextureID)(intptr_t)p.texture, origin,
+                 ImVec2(origin.x + (float)w * unit, origin.y + (float)h * unit));
+    return true;
+}
+
+// Small capitals: a-z take the glyphs of A-Z from the smaller copy of the font.
+void look_small_caps(ImFont* font, ImFont* small) {
+#if IMGUI_VERSION_NUM < 19200
+    const float baseline = std::floor(font->Ascent + 0.5f) - std::floor(small->Ascent + 0.5f);
+    for (int i = 0; i < 26; ++i) {
+        const ImFontGlyph* from = small->FindGlyphNoFallback((ImWchar)('A' + i));
+        ImFontGlyph* to = const_cast<ImFontGlyph*>(font->FindGlyphNoFallback((ImWchar)('a' + i)));
+        if (!from || !to) continue;
+        to->X0 = from->X0; to->X1 = from->X1;
+        to->Y0 = from->Y0 + baseline; to->Y1 = from->Y1 + baseline;
+        to->U0 = from->U0; to->U1 = from->U1; to->V0 = from->V0; to->V1 = from->V1;
+        to->Visible = from->Visible;
+        to->AdvanceX = from->AdvanceX;
+        font->IndexAdvanceX['a' + i] = from->AdvanceX;
+    }
+#else
+    (void)font; (void)small;
+#endif
+}
+
 void apply_scale(const LauncherTheme& th, float scale, const char* font_path,
                  const char* jp_font_path, const char* symbols_font_path,
                  const char* emoji_font_path) {
@@ -1577,7 +1644,18 @@ void apply_scale(const LauncherTheme& th, float scale, const char* font_path,
     };
     bool loaded = false;
     ImFont* base_font = nullptr;
-    if (font_path && font_path[0]) {
+    ImFont* small_font = nullptr;
+    const RecompLauncherLook* look = recomp_launcher_look();
+    if (look && look->font && look->font_size > 0) {
+        cfg.FontDataOwnedByAtlas = false;
+        cfg.RasterizerMultiply = 1.6f;
+        base_font = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(look->font), look->font_size,
+                                                   body, &cfg, kRanges);
+        loaded = base_font != nullptr;
+        // Characters the title's font lacks come from the launcher's own.
+        if (loaded) merge_font_if_present(font_path, body, density, kRanges);
+    }
+    if (!loaded && font_path && font_path[0]) {
         base_font = io.Fonts->AddFontFromFileTTF(font_path, body, &cfg, kRanges);
         loaded = base_font != nullptr;
     }
@@ -1629,7 +1707,13 @@ void apply_scale(const LauncherTheme& th, float scale, const char* font_path,
      * rendering them denser would make them bigger, not sharper. Correct size,
      * a little soft on a HiDPI display — the one thing density cannot fix. */
     emoji_atlas_reserve(io.Fonts, base_font, body);
+    if (look && loaded && look->font && look->small_caps > 0.0f) {
+        static const ImWchar kCapitals[] = {'A', 'Z', 0};
+        small_font = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(look->font), look->font_size,
+                                                    body * look->small_caps, &cfg, kCapitals);
+    }
     io.Fonts->Build();
+    if (small_font) look_small_caps(base_font, small_font);
     emoji_atlas_blit(io.Fonts);
     g_emoji_atlas_dirty = false;
     {
@@ -1691,6 +1775,28 @@ static void apply_theme_style(const LauncherTheme& th) {
 #else
     style.Colors[ImGuiCol_NavHighlight]    = col(th.focus_ring);
 #endif
+    if (const RecompLauncherLook* look = recomp_launcher_look()) {
+        LngColor opaque = th.panel; opaque.a = 1.0f;
+        style.Colors[ImGuiCol_PopupBg] = style.Colors[ImGuiCol_TitleBg] = col(opaque);
+        style.Colors[ImGuiCol_TitleBgActive] = col(th.panel_hovered);
+        style.Colors[ImGuiCol_Tab] = col(th.control);
+        style.Colors[ImGuiCol_TabHovered] = col(th.control_hovered);
+        style.Colors[ImGuiCol_TextSelectedBg] = col(th.control_hovered);
+        style.Colors[ImGuiCol_SliderGrab] = style.Colors[ImGuiCol_SliderGrabActive] = col(th.accent);
+        style.Colors[ImGuiCol_PlotHistogram] = col(th.accent);
+        style.Colors[ImGuiCol_HeaderActive] = style.Colors[ImGuiCol_ButtonActive] = col(th.panel_hovered);
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 19090
+        style.Colors[ImGuiCol_TabSelected] = col(th.control_hovered);
+        style.Colors[ImGuiCol_TabSelectedOverline] = ImVec4(0, 0, 0, 0);
+        style.Colors[ImGuiCol_TabDimmed] = col(th.control);
+        style.Colors[ImGuiCol_TabDimmedSelected] = col(th.control_hovered);
+#endif
+        style.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.7f);  // the default is a light veil
+        style.TabRounding = th.radius_sm;
+        style.ScrollbarRounding = th.radius_sm;
+        if (look->border > 0.0f)
+            style.ChildBorderSize = style.FrameBorderSize = style.PopupBorderSize = style.TabBorderSize = look->border;
+    }
     ImGui::GetStyle() = style;
 }
 
@@ -1704,6 +1810,8 @@ ImU32 imcol(const LngColor& c, float a = 1.0f) {
 void draw_crt_background(ImVec2 origin, ImVec2 size) {
     const LauncherTheme& th = *g_th;
     ImDrawList* bg = ImGui::GetBackgroundDrawList();
+    if (const RecompLauncherLook* look = recomp_launcher_look())
+        if (draw_look_picture(g_look_background, look->background, bg, origin, size)) return;
     if (th.background_style == 2) {
         draw_gamecube_background(bg,origin,size,ImGui::GetTime());
         return;
@@ -1828,16 +1936,18 @@ bool neon_cta(const char* id, const char* label, ImVec2 size, bool enabled = tru
     ImVec2 mn = p, mx = ImVec2(p.x + size.x, p.y + size.y);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float r = px(th.radius_sm);
+    const bool boxed = recomp_launcher_look() != nullptr;  // a plain box, as the title's other controls
 
     // A button that is off is drawn off: the panel's own fill, no glow, a
     // muted label. With the accent fill and only its label faded, a PLAY that
     // refused the disc read as active at a glance.
-    if (enabled) glow_rect(dl, mn, mx, r, th.accent, hov ? 1.6f : 1.0f, 6);
+    if (enabled && !boxed) glow_rect(dl, mn, mx, r, th.accent, hov ? 1.6f : 1.0f, 6);
     LngColor top = enabled ? th.accent : th.panel_hovered;
     LngColor bot = enabled ? th.accent_dim : th.panel;
+    if (boxed) top = bot = enabled ? (hov || act ? th.control_hovered : th.panel_hovered) : th.control;
     grad_rect(dl, mn, mx, r, top, bot);
     dl->AddRect(mn, mx, enabled ? imcol(th.accent, hov ? 0.9f : 0.5f) : imcol(th.border),
-                r, 0, px(1.0f));  // crisp edge
+                r, 0, px(boxed ? 3.0f : 1.0f));  // crisp edge
     // InvisibleButton draws no nav highlight itself — paint the cyan focus ring
     // when nav-focused so the CTA reads as selectable via controller/keyboard.
     if (foc) {
@@ -1867,6 +1977,13 @@ void eyebrow_tracked(const char* s) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 p = ImGui::GetCursorScreenPos();
     float h = ImGui::GetTextLineHeight();
+    if (recomp_launcher_look()) {  // a plain heading in the title's font
+        ImGui::SetWindowFontScale(1.2f);
+        ImGui::TextColored(col(th.accent2), "%s", s);
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::Spacing();
+        return;
+    }
     // accent tick (secondary accent — section headings read in the theme's
     // heading color, distinct from the primary CTA on dual-accent themes)
     dl->AddRectFilled(ImVec2(p.x, p.y + h*0.12f), ImVec2(p.x + px(3.0f), p.y + h*0.9f),
@@ -2290,6 +2407,14 @@ void hero_boxart_centered(const LauncherTexture& t, float box_h, float avail_w) 
         float iw = bh * 0.72f;               // match a box-art portrait aspect
         if (iw > avail_w) iw = avail_w;
         float ih = bh;
+        if (const RecompLauncherLook* look = recomp_launcher_look()) {
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const ImVec2 size(std::floor(avail_w), std::floor(std::min(bh, avail_w * 0.68f)));
+            if (draw_look_picture(g_look_cover, look->cover, dl, at, size)) {
+                ImGui::Dummy(size);
+                return;
+            }
+        }
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail_w - iw) * 0.5f);  // center
         ImVec2 p = ImGui::GetCursorScreenPos();
         ImVec2 mn = p, mx = ImVec2(p.x + iw, p.y + ih);
@@ -2630,7 +2755,7 @@ void draw_artwork_gallery(LauncherModel* m,float height,float width) {
         }
     } else {
         const LauncherTexture empty{};hero_boxart_centered(empty,height/px(1.0f),width);
-        ImGui::TextDisabled("%s",ui_text("No readable cover images in this folder."));
+        if(!recomp_launcher_look())ImGui::TextDisabled("%s",ui_text("No readable cover images in this folder."));
     }
 }
 
@@ -3622,14 +3747,15 @@ static void memcard_block_strip(const LauncherTheme& th, uint16_t used) {
     const float availw = ImGui::GetContentRegionAvail().x;
     float cell = (availw - bgap * (kB - 1)) / (float)kB;
     if (cell > px(18.0f)) cell = px(18.0f);
+    const float round = recomp_launcher_look() ? 0.0f : px(3.0f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     for (int i = 0; i < kB; ++i) {
         const bool onb = (used & (1u << i)) != 0;
         const ImVec2 mn(p0.x + i * (cell + bgap), p0.y);
         const ImVec2 mx(mn.x + cell, mn.y + cell);
-        dl->AddRectFilled(mn, mx, imcol(onb ? th.accent : th.control), px(3.0f));
-        dl->AddRect(mn, mx, imcol(th.border), px(3.0f), 0, px(1.0f));
+        dl->AddRectFilled(mn, mx, imcol(onb ? th.accent : th.control), round);
+        dl->AddRect(mn, mx, imcol(th.border), round, 0, px(1.0f));
     }
     ImGui::Dummy(ImVec2(cell * kB + bgap * (kB - 1), cell));
 }
@@ -8004,7 +8130,8 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                 s_n64_rename_open = true;
             }
             {
-                const float del_w = px(130.0f);
+                const float del_w = std::max(px(130.0f), ImGui::CalcTextSize(ui_text("Delete Gamepad")).x +
+                                                             ImGui::GetStyle().FramePadding.x * 2.0f);
                 const float right = ImGui::GetWindowContentRegionMax().x;
                 if (right - del_w > ImGui::GetCursorPosX())
                     ImGui::SameLine(right - del_w);
@@ -8065,7 +8192,8 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
 
             // Delete sits on the right of the Input source row.
             {
-                const float del_w = px(130.0f);
+                const float del_w = std::max(px(130.0f), ImGui::CalcTextSize(ui_text("Delete Gamepad")).x +
+                                                             ImGui::GetStyle().FramePadding.x * 2.0f);
                 const float right = ImGui::GetWindowContentRegionMax().x;
                 ImGui::SameLine(right - del_w);
                 if (!can_pad) ImGui::BeginDisabled();
@@ -14938,7 +15066,7 @@ static void draw_mod_features(LauncherModel* m, const LauncherTheme& th) {
             ? first_listed : visible_features.front().index;
     }
 
-    const float list_w = px(330);
+    const float list_w = px(recomp_launcher_look() ? 360 : 330);  // a title's font may be wide
     if (ImGui::BeginChild("##mod_feature_list", ImVec2(list_w, 0),
                           ImGuiChildFlags_Borders)) {
         size_t first = 0;
@@ -17474,11 +17602,18 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
     draw_crt_background(vp->Pos, vp->Size);
 
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));   // let CRT show
+    const RecompLauncherLook* look = recomp_launcher_look();
+    if (look) {  // inside the title's frame, which is the window's border too
+        const float margin = look->margin > 0 ? px((float)look->margin) : ImGui::GetStyle().WindowPadding.x;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(margin, margin));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    }
     ImGui::Begin("##launcher", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImGui::PopStyleColor();
+    if (look) ImGui::PopStyleVar(2);
 
     /* The lobby room is a full-screen view keyed to seat state: seated in a
      * lobby means the room, whatever view was up before (join from the
@@ -17671,7 +17806,8 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
         dl->AddRectFilledMultiColor(u, ImVec2(u.x + fw, u.y + px(2.0f)),
             imcol(th.accent2, 0.9f), imcol(th.accent2, 0.15f),
             imcol(th.accent2, 0.15f), imcol(th.accent2, 0.9f));
-        glow_rect(dl, u, ImVec2(u.x + fw*0.5f, u.y + px(2.0f)), 0, th.accent2, 0.5f, 3);
+        if (!recomp_launcher_look())
+            glow_rect(dl, u, ImVec2(u.x + fw*0.5f, u.y + px(2.0f)), 0, th.accent2, 0.5f, 3);
     }
     ImGui::Dummy(ImVec2(0, px(12.0f)));
     (void)hp;
@@ -18642,6 +18778,8 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
         }
         if (launch_commit.job.pending() && (launch_commit.close_requested || p->should_quit))
             launch_commit.job.request_cancel();
+        if (recomp_launcher_look() && (save_import.job.pending() || launch_commit.job.pending() || m->setup_preparing))
+            draw_crt_background(ImGui::GetMainViewport()->Pos, ImGui::GetMainViewport()->Size);
         if (save_import.job.pending())
             draw_provider_job_progress(*th, "Native save##save_import",
                 save_import.importing ? "Importing your save..." : "Checking your save...",
@@ -18719,6 +18857,8 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
     launcher_input_shutdown();
     launcher_boot_timing_mark("rui:input_closed");
     g_artwork.clear();
+    look_picture_free(g_look_background);
+    look_picture_free(g_look_cover);
     launcher_texture_free(&g_boxart);
     launcher_texture_free(&g_source_boxart);
     g_source_boxart_path.clear();

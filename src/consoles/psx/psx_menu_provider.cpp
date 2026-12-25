@@ -18,12 +18,26 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <string>
+#include <vector>
 
 namespace rui_psx {
 namespace {
 
 const PsxMenuHost *g_host = nullptr;
 RecompRuntimeUi *g_ui = nullptr;
+const RecompUiPsxMenuLook *g_look = nullptr;
+// The title's own rows (RecompUiPsxMenuLook.rows): the items shown, the
+// descriptor each came from, and a mod option's value as last read or set.
+// g_base is the standard menu they were taken from; it is never opened.
+RecompRuntimeUi *g_base = nullptr;
+std::vector<RecompRuntimeUiItem> g_layout;
+std::vector<const RecompUiPsxMenuRow *> g_layout_rows;
+std::vector<int> g_layout_values;
+// Restart-only session and mod edits: value the game runs with, value chosen.
+// Back at the running value nothing is left to restart for.
+std::map<std::string, std::pair<int, int>> g_waiting;
 PsxHostVideoSettings g_video{};    // the menu's working copy, from video_get
 unsigned g_restart = 0;            // restart-only edits made while open
 constexpr unsigned kSessionRestart = 1u << 16;  // a session row saved for the restart
@@ -143,6 +157,25 @@ int session_of(const RecompRuntimeUiItem *item) {
 bool has_session() { return false; }
 #endif
 
+bool at_restart(const std::string &what, int running, int chosen) {
+    auto &w = g_waiting.emplace(what, std::make_pair(running, chosen)).first->second;
+    w.second = chosen;
+    bool any = false;
+    for (const auto &e : g_waiting) any = any || e.second.first != e.second.second;
+    g_restart = any ? g_restart | kSessionRestart : g_restart & ~kSessionRestart;
+    return any;
+}
+
+// The layout index of a mod option's row, or -1.
+std::string item_name(const RecompUiPsxMenuRow &r) {
+    return std::string(r.package) + "/" + r.feature + "/" + (r.option ? r.option : "");
+}
+int mod_row(const RecompRuntimeUiItem *item) {
+    if (g_layout.empty() || item < g_layout.data() || item >= g_layout.data() + g_layout.size()) return -1;
+    const int i = (int)(item - g_layout.data());
+    return g_layout_rows[(size_t)i]->key ? -1 : i;
+}
+
 bool is(const RecompRuntimeUiItem *item, const char *key) { return item && item->key && !std::strcmp(item->key, key); }
 int disc_count() { return g_host && g_host->disc_count ? g_host->disc_count() : 0; }
 bool netplay() { return g_host && g_host->netplay_active && g_host->netplay_active(); }
@@ -165,6 +198,7 @@ void apply_video() {
 }
 
 int cb_get(void *, const RecompRuntimeUiItem *item, int *out) {
+    if (const int m = mod_row(item); m >= 0) { *out = g_layout_values[(size_t)m]; return *out >= 0; }
 #if defined(PSX_MENU_HOST_HAS_SESSION)
     if (const int s = session_of(item)) return has_session() ? g_host->session_get(s, out) : 0;
 #endif
@@ -181,15 +215,33 @@ int cb_get(void *, const RecompRuntimeUiItem *item, int *out) {
     return 1;
 }
 
+int set_mod_row(int index, int v) {
+    const RecompUiPsxMenuRow &r = *g_layout_rows[(size_t)index];
+    if (netplay()) { status("Unavailable online"); return 0; }
+    if (!g_host->mod_set || v < 0 || v >= g_layout[(size_t)index].maximum + 1) return 0;
+    int live;
+    if (r.option) {
+        if (v) (void)g_host->mod_set(r.package, r.feature, nullptr, "true");
+        live = g_host->mod_set(r.package, r.feature, r.option, r.values[v]);
+    } else {
+        live = g_host->mod_set(r.package, r.feature, nullptr, v ? "true" : "false");
+    }
+    int &value = g_layout_values[(size_t)index];
+    if (live != 1 && at_restart(item_name(r), value, v)) status("Applies with a quick restart when you close the menu");
+    value = v;
+    return 1;
+}
+
 int cb_set(void *, const RecompRuntimeUiItem *item, int v) {
+    if (const int m = mod_row(item); m >= 0) return set_mod_row(m, v);
 #if defined(PSX_MENU_HOST_HAS_SESSION)
     if (const int s = session_of(item)) {
+        int before = 0;
+        const bool known = has_session() && g_host->session_get(s, &before);
         const int rc = has_session() ? g_host->session_set(s, v) : 0;
 #if defined(PSX_MENU_HOST_HAS_LOOK_ROWS)
-        if (rc == PSX_MENU_SESSION_AT_RESTART) {
-            g_restart |= kSessionRestart;
+        if (rc == PSX_MENU_SESSION_AT_RESTART && at_restart(item->key, known ? before : ~v, v))
             status("Applies with a quick restart when you close the menu");
-        }
 #endif
         if (!rc && netplay()) status("Unavailable online");
         return rc != 0;
@@ -253,6 +305,12 @@ int cb_action(void *, const RecompRuntimeUiItem *item) {
     }
 #endif
     g_restart_armed = false;
+    // The standard menu asks for the second press itself; a title's rows do not.
+    if (!g_layout.empty()) {
+        if (is(item, RECOMP_RUNTIME_UI_KEY_QUIT) && !recomp_runtime_ui_confirm(g_ui, item, "Press again to quit")) return 0;
+        if (is(item, RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER) &&
+            !recomp_runtime_ui_confirm(g_ui, item, "Press again for the launcher")) return 0;
+    }
     if (is(item, RECOMP_RUNTIME_UI_KEY_RESUME)) {
         close_menu();
     } else if (is(item, RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER)) {
@@ -297,7 +355,7 @@ void cb_visibility(void *, int open) {
         // Every opening starts at the first section, so the menu reads the
         // same way each time (and key-driven checks are deterministic).
         recomp_runtime_ui_enter_section(g_ui, 0);
-        recomp_runtime_ui_leave_section(g_ui);
+        if (!g_look) recomp_runtime_ui_leave_section(g_ui);
         if (g_host->video_get) g_host->video_get(&g_video);
         g_restart = 0;
         g_restart_armed = false;
@@ -320,6 +378,101 @@ void cb_visibility(void *, int open) {
     }
 }
 
+// A title's look lists its pages next to each other: picture pages first,
+// System last (the model's own order is the order the rows were added in).
+void order_sections() {
+    static const char *const kOrder[] = {"Display", "Graphics", "Audio", "Input", "Disc", "System"};
+    size_t at = 0;
+    for (const char *name : kOrder)
+        for (size_t i = at; i < g_ui->section_count; ++i)
+            if (!std::strcmp(g_ui->sections[i], name)) {
+                const char *found = g_ui->sections[i];
+                for (size_t j = i; j > at; --j) g_ui->sections[j] = g_ui->sections[j - 1];
+                g_ui->sections[at++] = found;
+                break;
+            }
+}
+
+// A mod option's current choice from the launcher's catalogue; -1 when the
+// title has no such option.
+int read_mod_row(const RecompLauncherCModProvider *mods, const RecompUiPsxMenuRow &r) {
+    if (!mods || !mods->feature_count || !mods->feature_get || !r.package || !r.feature) return -1;
+    for (int i = 0; i < mods->feature_count(mods->ctx); ++i) {
+        RecompLauncherCModFeature f{};
+        if (!mods->feature_get(mods->ctx, i, &f) || std::strcmp(f.package_id, r.package) || std::strcmp(f.id, r.feature)) continue;
+        if (!r.option) return f.enabled ? 1 : 0;
+        for (int o = 0; mods->feature_option_get && o < f.option_count; ++o) {
+            RecompLauncherCModOption option{};
+            if (!mods->feature_option_get(mods->ctx, r.package, r.feature, o, &option) || std::strcmp(option.id, r.option)) continue;
+            if (!f.enabled) return 0;
+            for (int c = 0; c < r.choice_count; ++c)
+                if (!std::strcmp(option.value, r.values[c])) return c;
+            return r.choice_count;  // a value the row does not list: shown as "?"
+        }
+        return -1;
+    }
+    return -1;
+}
+
+// Replaces the standard menu with the title's own rows. Keeps the standard
+// one when none of them is available.
+void use_layout(const RecompLauncherCModProvider *mods) {
+    static const char *const kOnOff[] = {"Off", "On"};
+    for (int i = 0; i < g_look->row_count; ++i) {
+        const RecompUiPsxMenuRow &r = g_look->rows[i];
+        RecompRuntimeUiItem item{};
+        int value = 0;
+        if (r.key) {
+            size_t k = 0;
+            while (k < g_ui->config.item_count && !is(&g_ui->config.items[k], r.key)) ++k;
+            if (k == g_ui->config.item_count) continue;
+            item = g_ui->config.items[k];
+            if (r.choices && item.maximum - item.minimum + 1 <= r.choice_count) {
+                item.type = RECOMP_RUNTIME_UI_CHOICE;
+                item.choices = r.choices;
+                item.choice_count = (size_t)(item.maximum - item.minimum + 1);
+                item.choice_values = nullptr;
+            }
+            if (r.step) item.step = r.step;
+        } else {
+            value = read_mod_row(mods, r);
+            if (value < 0) continue;
+            item.key = r.option ? r.option : r.feature;
+            item.type = RECOMP_RUNTIME_UI_CHOICE;
+            item.choices = r.choices ? r.choices : kOnOff;
+            item.choice_count = r.choices ? (size_t)r.choice_count : 2;
+            item.maximum = (int)item.choice_count - 1;
+            item.step = 1;
+        }
+        item.section = r.page;
+        item.label = r.label;
+        item.description = r.help;
+        g_layout.push_back(item);
+        g_layout_rows.push_back(&r);
+        g_layout_values.push_back(value);
+    }
+    if (g_layout.empty()) return;
+    RecompRuntimeUiConfig cfg = g_ui->config;
+    cfg.items = g_layout.data();
+    cfg.item_count = g_layout.size();
+    if (RecompRuntimeUi *own = recomp_runtime_ui_create(&cfg)) {
+        g_base = g_ui;
+        g_ui = own;
+    } else {
+        g_layout.clear();
+    }
+}
+
+void drop_menu() {
+    if (g_ui) recomp_runtime_ui_destroy(g_ui);
+    if (g_base) recomp_runtime_ui_destroy(g_base);
+    g_ui = g_base = nullptr;
+    g_layout.clear();
+    g_layout_rows.clear();
+    g_layout_values.clear();
+    g_waiting.clear();
+}
+
 int p_attach(void *, void *, void *, const PsxMenuHost *host) {
     std::lock_guard<std::mutex> lk(lock());
     if (!host || host->abi_version != PSX_MENU_ABI_VERSION) return 0;
@@ -329,7 +482,7 @@ int p_attach(void *, void *, void *, const PsxMenuHost *host) {
     if (host->default_selection && (!host->disc_count || host->disc_count() < 2)) return 0;
 #endif
     g_host = host;
-    if (g_ui) recomp_runtime_ui_destroy(g_ui);
+    drop_menu();
     const int discs = disc_count();
     g_extra[DISC].maximum = discs > 1 ? discs : 1;
     RecompLauncherCGameInfo gi{};
@@ -385,6 +538,8 @@ int p_attach(void *, void *, void *, const PsxMenuHost *host) {
     cfg.extra_item_count = n;
     g_ui = recomp_runtime_ui_create_standard(&cfg);
     if (!g_ui) { g_host = nullptr; return 0; }
+    if (g_look && g_look->rows) use_layout(gi.mods);
+    else if (g_look) order_sections();
     return 1;
 }
 
@@ -405,9 +560,8 @@ void p_detach(void *) {
     std::lock_guard<std::mutex> lk(lock());
     if (g_ui) {
         recomp_runtime_ui_close(g_ui);   // drops a held pause
-        recomp_runtime_ui_destroy(g_ui);
     }
-    g_ui = nullptr;
+    drop_menu();
     g_host = nullptr;
 }
 
@@ -423,6 +577,31 @@ std::mutex &lock() {
     return m;
 }
 RecompRuntimeUi *model() { return g_ui; }
+const RecompUiPsxMenuLook *look() { return g_look; }
+bool restart_pending() { return g_restart != 0; }
+void step_page(int delta) {
+    if (!g_ui || !g_ui->open || !g_ui->section_count) return;
+    const size_t n = g_ui->section_count;
+    recomp_runtime_ui_enter_section(g_ui, (g_ui->section_index + (delta < 0 ? n - 1 : 1)) % n);
+}
+void click(int hit, int index) {
+    if (!g_ui || !g_ui->open || hit == RECOMP_UI_PSX_MENU_HIT_NONE) return;
+    if (hit == RECOMP_UI_PSX_MENU_HIT_BACK) { input(RECOMP_RUNTIME_UI_INPUT_BACK); return; }
+    if (hit == RECOMP_UI_PSX_MENU_HIT_PAGE) {
+        if (index >= 0 && (size_t)index < g_ui->section_count) recomp_runtime_ui_enter_section(g_ui, (size_t)index);
+        return;
+    }
+    if (index < 0 || (size_t)index >= recomp_runtime_ui_page_entry_count(g_ui)) return;
+    const RecompRuntimeUiItem *item = recomp_runtime_ui_page_entry(g_ui, (size_t)index, nullptr, 0);
+    const bool selected = g_ui->in_section && g_ui->row_index == (size_t)index;
+    if (!g_ui->in_section) recomp_runtime_ui_enter_section(g_ui, g_ui->section_index);
+    g_ui->row_index = (size_t)index;
+    if (item && item->type == RECOMP_RUNTIME_UI_ACTION) {
+        if (selected || hit == RECOMP_UI_PSX_MENU_HIT_NEXT) input(RECOMP_RUNTIME_UI_INPUT_ACCEPT);
+    } else if (hit != RECOMP_UI_PSX_MENU_HIT_ROW) {
+        input(hit == RECOMP_UI_PSX_MENU_HIT_NEXT ? RECOMP_RUNTIME_UI_INPUT_RIGHT : RECOMP_RUNTIME_UI_INPUT_LEFT);
+    }
+}
 void input(int in) {
     if (!g_ui) return;
     if (in == RECOMP_RUNTIME_UI_INPUT_TOGGLE) {
@@ -436,6 +615,10 @@ void input(int in) {
 }  // namespace rui_psx
 
 extern "C" const PsxMenuProvider *recomp_ui_psx_menu_provider(void) { return &rui_psx::g_provider; }
+extern "C" void recomp_ui_psx_menu_set_look(const RecompUiPsxMenuLook *look) {
+    std::lock_guard<std::mutex> lk(rui_psx::lock());
+    rui_psx::g_look = look && look->render && look->width > 0 && look->height > 0 ? look : nullptr;
+}
 extern "C" void recomp_ui_psx_menu_input(int in) {
     std::lock_guard<std::mutex> lk(rui_psx::lock());
     rui_psx::input(in);

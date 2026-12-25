@@ -731,6 +731,13 @@ recomp_target_launcher_ui(game-target
 available as a global compatibility route for existing hosts. New integrations
 should prefer the per-target `HOST_IMGUI IMGUI_DIR ...` arguments.
 
+### A title's own launcher look
+
+Colors come from `THEME`. For more, `recomp_launcher_set_look()` (`src/common/launcher_look.h`) takes a descriptor with a
+font, small capitals, line width, page margin and two painters: the page background and the picture in an empty cover
+slot. Painters fill a low-resolution ARGB picture, which the launcher enlarges without smoothing. The layout and every
+control stay the launcher's own. Without a descriptor nothing changes.
+
 ### Definitions added to the target
 
 `recomp_target_launcher_ui(target ...)` adds definitions with `PRIVATE`

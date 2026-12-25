@@ -40,7 +40,25 @@ static unsigned h_video_apply(const PsxHostVideoSettings *n) {
     if (g_netplay && n->render_thread != g_now.render_thread) bits |= PSX_MENU_RESTART_AFTER_MATCH;
     return bits | g_bits_next;
 }
-static int h_mod_set(const char *, const char *, const char *, const char *) { return 1; }
+// One mod feature "f" of package "p" with the option "shape" (4_3, wide, fit).
+static int g_mod_enabled = 1, g_mod_live = 0, g_mod_sets = 0;
+static char g_shape[16] = "wide";
+static int h_mod_set(const char *package, const char *feature, const char *option, const char *value) {
+    ++g_mod_sets;
+    if (std::strcmp(package, "p") || std::strcmp(feature, "f")) return 0;
+    if (option) std::snprintf(g_shape, sizeof g_shape, "%s", value);
+    else g_mod_enabled = !std::strcmp(value, "true");
+    return g_mod_live;
+}
+static int m_count(void *) { return 1; }
+static int m_get(void *, int, RecompLauncherCModFeature *f) {
+    std::strcpy(f->package_id, "p"); std::strcpy(f->id, "f"); f->enabled = g_mod_enabled; f->option_count = 1;
+    return 1;
+}
+static int m_option(void *, const char *, const char *, int, RecompLauncherCModOption *o) {
+    std::strcpy(o->id, "shape"); std::strcpy(o->value, g_shape);
+    return 1;
+}
 static void h_reload(void) {}
 static void h_exit(int how) { g_exit = how; }
 static int h_disc_count(void) { return g_discs; }
@@ -52,6 +70,9 @@ static void h_game_info(RecompLauncherCGameInfo *gi) {
     gi->renderer_labels = names;
     gi->num_renderers = 3;
     gi->has_vsync_vrr = 1;
+    static RecompLauncherCModProvider mods{};
+    mods.feature_count = m_count; mods.feature_get = m_get; mods.feature_option_get = m_option;
+    gi->mods = &mods;
 }
 #if defined(PSX_MENU_HOST_HAS_SESSION)
 static int g_scale = 2, g_volume = 80, g_port = 0, g_reinserts = 0, g_fullscreen_host = 0, g_port_ok = 1;
@@ -328,6 +349,93 @@ int main() {
     CHECK(g_paused == 1);
     p->detach(p->ctx);
     CHECK(g_paused == 0 && !p->is_open(p->ctx));
+
+    // A title's look: kept, and its pages come picture first, System last.
+    static const RecompUiPsxMenuLook look = {4, 4, [](void *, RecompRuntimeUi *, unsigned *, int) { return 1; }, nullptr};
+    recomp_ui_psx_menu_set_look(&look);
+    CHECK(rui_psx::look() == &look);
+    CHECK(p->attach(p->ctx, nullptr, nullptr, &host) == 1);
+    RecompRuntimeUi *ui = rui_psx::model();
+    const size_t sections = recomp_runtime_ui_view_section_count(ui);
+    CHECK(sections >= 4 && !std::strcmp(recomp_runtime_ui_view_section(ui, 0), "Display") &&
+          !std::strcmp(recomp_runtime_ui_view_section(ui, 1), "Graphics") &&
+          !std::strcmp(recomp_runtime_ui_view_section(ui, sections - 1), "System"));
+    in(T);
+    CHECK(!rui_psx::restart_pending() && go("Graphics", "graphics.render_thread"));
+    g_bits_next = PSX_VIDEO_RESTART_THREADS;
+    in(A);
+    CHECK(rui_psx::restart_pending());
+    g_bits_next = 0;
+    p->detach(p->ctx);
+
+    // A title's own rows: only these, in this order, with its names; a row the
+    // runtime does not have is left out.
+    static const char *const shapes[] = {"4:3", "Wide", "Fit"}, *const values[] = {"4_3", "wide", "fit"};
+    static const RecompUiPsxMenuRow rows[] = {
+        {"Picture", "Renderer", "Help.", "graphics.renderer", nullptr, 0, 0, nullptr, nullptr, nullptr, nullptr},
+        {"Picture", "Missing", "Help.", "no.such.row", nullptr, 0, 0, nullptr, nullptr, nullptr, nullptr},
+        {"Game", "Shape", "Help.", nullptr, shapes, 3, 0, "p", "f", "shape", values},
+        {"Game", "Missing", "Help.", nullptr, shapes, 3, 0, "p", "other", "shape", values},
+        {"Game", "Feature", "Help.", nullptr, nullptr, 0, 0, "p", "f", nullptr, nullptr},
+        {"System", "Leave", "Help.", RECOMP_RUNTIME_UI_KEY_QUIT, nullptr, 0, 0, nullptr, nullptr, nullptr, nullptr},
+    };
+    static const RecompUiPsxMenuLook own = {4, 4, look.render, nullptr, rows, 6, nullptr};
+    recomp_ui_psx_menu_set_look(&own);
+    CHECK(p->attach(p->ctx, nullptr, nullptr, &host) == 1);
+    ui = rui_psx::model();
+    CHECK(recomp_runtime_ui_view_section_count(ui) == 3 && !std::strcmp(recomp_runtime_ui_view_section(ui, 0), "Picture") &&
+          !std::strcmp(recomp_runtime_ui_view_section(ui, 1), "Game") && !std::strcmp(recomp_runtime_ui_view_section(ui, 2), "System"));
+    g_exit = -1;
+    in(T);
+    RecompRuntimeUiRowView row{};
+    CHECK(recomp_runtime_ui_view_in_page(ui) && recomp_runtime_ui_view_page_row(ui, 0, &row) && !std::strcmp(row.label, "Renderer"));
+    rui_psx::step_page(1);
+    CHECK(recomp_runtime_ui_view_current_section(ui) == 1 && recomp_runtime_ui_view_page_row_count(ui) == 2);
+    CHECK(recomp_runtime_ui_view_page_row(ui, 0, &row) && !std::strcmp(row.label, "Shape") && !std::strcmp(row.value, "Wide"));
+    // Saved for the next start: closing restarts, unless the value is back.
+    in(R);
+    CHECK(!std::strcmp(g_shape, "fit") && rui_psx::restart_pending());
+    in(L);
+    CHECK(!std::strcmp(g_shape, "wide") && !rui_psx::restart_pending());
+    in(T);
+    CHECK(!p->is_open(p->ctx) && g_exit == -1);
+    in(T);
+    rui_psx::step_page(-1); rui_psx::step_page(-1);
+    CHECK(recomp_runtime_ui_view_current_section(ui) == 1);
+    in(L);
+    in(T);
+    CHECK(!std::strcmp(g_shape, "4_3") && g_exit == PSX_MENU_EXIT_RELAUNCH);
+    p->detach(p->ctx);
+    // A feature that is off shows the first choice; picking another turns it
+    // on. An option that applies at once needs no restart.
+    std::strcpy(g_shape, "wide"); g_mod_enabled = 0; g_mod_live = 1; g_exit = -1;
+    CHECK(p->attach(p->ctx, nullptr, nullptr, &host) == 1);
+    ui = rui_psx::model();
+    in(T);
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_PAGE, 1);
+    CHECK(recomp_runtime_ui_view_page_row(ui, 0, &row) && !std::strcmp(row.value, "4:3"));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_NEXT, 0);
+    CHECK(g_mod_enabled && !std::strcmp(g_shape, "wide") && !rui_psx::restart_pending());
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_ROW, 1);
+    CHECK(recomp_runtime_ui_view_selected_row(ui) == 1);
+    g_netplay = 1; g_mod_sets = 0;
+    in(R); in(L);
+    CHECK(g_mod_sets == 0);
+    g_netplay = 0;
+    // An action takes a click to select it and then asks for the second press.
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_PAGE, 2);
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_ROW, 0);
+    CHECK(g_exit == -1 && p->is_open(p->ctx));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_ROW, 0);
+    CHECK(g_exit == PSX_MENU_EXIT_QUIT);
+    in(T);
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_BACK, 0);
+    CHECK(p->is_open(p->ctx) && !recomp_runtime_ui_view_in_page(ui));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_BACK, 0);
+    CHECK(!p->is_open(p->ctx));
+    p->detach(p->ctx);
+    recomp_ui_psx_menu_set_look(nullptr);
+    CHECK(rui_psx::look() == nullptr);
 
     if (!g_fail) std::printf("psx_menu_provider_test: ok\n");
     return g_fail ? 1 : 0;
