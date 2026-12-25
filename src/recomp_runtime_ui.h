@@ -353,6 +353,22 @@ int recomp_runtime_ui_view_row(RecompRuntimeUi *ui, size_t row,
                                RecompRuntimeUiRowView *out);
 
 /*
+ * The same view for a host that shows the sections and a page side by side.
+ * The page is the current section's: the open one, or the one the section
+ * list has highlighted (in_page 0; no row is selected then).
+ */
+size_t recomp_runtime_ui_view_section_count(const RecompRuntimeUi *ui);
+size_t recomp_runtime_ui_view_current_section(const RecompRuntimeUi *ui);
+/* The section's name, or NULL past the end. */
+const char *recomp_runtime_ui_view_section(const RecompRuntimeUi *ui, size_t section);
+int recomp_runtime_ui_view_in_page(const RecompRuntimeUi *ui);
+size_t recomp_runtime_ui_view_page_row_count(const RecompRuntimeUi *ui);
+int recomp_runtime_ui_view_page_row(RecompRuntimeUi *ui, size_t row,
+                                    RecompRuntimeUiRowView *out);
+/* The footer's status text ("Saved", a confirmation prompt); "" when none. */
+const char *recomp_runtime_ui_view_status(const RecompRuntimeUi *ui);
+
+/*
  * Composites the menu over a little-endian SDL_PIXELFORMAT_ARGB8888/BGRA frame.
  * The frame remains owned by the host and may be presented by SDL, OpenGL, or
  * another backend after this call. No renderer/context dependency is required.

@@ -729,6 +729,38 @@ int recomp_runtime_ui_view_row(RecompRuntimeUi *ui, size_t row,
         snprintf(out->label, sizeof(out->label), "%s", ui->sections[row]);
         return 1;
     }
+    return recomp_runtime_ui_view_page_row(ui, row, out);
+}
+
+size_t recomp_runtime_ui_view_section_count(const RecompRuntimeUi *ui) {
+    return ui ? ui->section_count : 0;
+}
+
+size_t recomp_runtime_ui_view_current_section(const RecompRuntimeUi *ui) {
+    return ui ? ui->section_index : 0;
+}
+
+const char *recomp_runtime_ui_view_section(const RecompRuntimeUi *ui, size_t section) {
+    return ui && section < ui->section_count ? ui->sections[section] : NULL;
+}
+
+int recomp_runtime_ui_view_in_page(const RecompRuntimeUi *ui) {
+    return ui && ui->in_section;
+}
+
+const char *recomp_runtime_ui_view_status(const RecompRuntimeUi *ui) {
+    return ui && ui->status_frames ? ui->status : "";
+}
+
+size_t recomp_runtime_ui_view_page_row_count(const RecompRuntimeUi *ui) {
+    return ui ? recomp_runtime_ui_page_entry_count(ui) : 0;
+}
+
+int recomp_runtime_ui_view_page_row(RecompRuntimeUi *ui, size_t row,
+                                    RecompRuntimeUiRowView *out) {
+    if (!ui || !out || row >= recomp_runtime_ui_page_entry_count(ui)) return 0;
+    memset(out, 0, sizeof(*out));
+    out->enabled = 1;
     const RecompRuntimeUiItem *item = recomp_runtime_ui_page_entry(
         ui, row, out->label, sizeof(out->label));
     if (!item) return 1;  /* a folder row: its name is already the label */

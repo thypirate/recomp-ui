@@ -158,6 +158,22 @@ int main(void) {
         assert(recomp_runtime_ui_view_row_count(ui) == 2);
         assert(recomp_runtime_ui_view_row(ui, 1, &row));
         assert(row.item == NULL && !strcmp(row.label, "Other") && !row.value[0]);
+
+        /* Sections and a page side by side: the highlighted section's rows
+         * are readable before it is entered. */
+        assert(recomp_runtime_ui_view_section_count(ui) == 2);
+        assert(!strcmp(recomp_runtime_ui_view_section(ui, 1), "Other"));
+        assert(!recomp_runtime_ui_view_section(ui, 2));
+        assert(recomp_runtime_ui_view_current_section(ui) == 0 && !recomp_runtime_ui_view_in_page(ui));
+        assert(recomp_runtime_ui_view_page_row_count(ui) == 5);
+        assert(recomp_runtime_ui_view_page_row(ui, 3, &row) && !strcmp(row.label, "Aspect ratio"));
+        press(ui, RECOMP_RUNTIME_UI_INPUT_DOWN);
+        assert(recomp_runtime_ui_view_page_row_count(ui) == 1);
+        assert(!recomp_runtime_ui_view_page_row(ui, 1, &row));
+        press(ui, RECOMP_RUNTIME_UI_INPUT_ACCEPT);
+        assert(recomp_runtime_ui_view_in_page(ui) && recomp_runtime_ui_view_current_section(ui) == 1);
+        recomp_runtime_ui_set_status(ui, "Press again");
+        assert(!strcmp(recomp_runtime_ui_view_status(ui), "Press again"));
         recomp_runtime_ui_destroy(ui);
     }
 
