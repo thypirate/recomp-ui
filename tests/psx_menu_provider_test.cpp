@@ -378,8 +378,9 @@ int main() {
         {"Game", "Missing", "Help.", nullptr, shapes, 3, 0, "p", "other", "shape", values},
         {"Game", "Feature", "Help.", nullptr, nullptr, 0, 0, "p", "f", nullptr, nullptr},
         {"System", "Leave", "Help.", RECOMP_RUNTIME_UI_KEY_QUIT, nullptr, 0, 0, nullptr, nullptr, nullptr, nullptr},
+        {"Picture", "Feature again", "Help.", nullptr, nullptr, 0, 0, "p", "f", nullptr, nullptr},
     };
-    static const RecompUiPsxMenuLook own = {4, 4, look.render, nullptr, rows, 6, nullptr};
+    static const RecompUiPsxMenuLook own = {4, 4, look.render, nullptr, rows, 7, nullptr};
     recomp_ui_psx_menu_set_look(&own);
     CHECK(p->attach(p->ctx, nullptr, nullptr, &host) == 1);
     ui = rui_psx::model();
@@ -418,6 +419,23 @@ int main() {
     CHECK(g_mod_enabled && !std::strcmp(g_shape, "wide") && !rui_psx::restart_pending());
     rui_psx::click(RECOMP_UI_PSX_MENU_HIT_ROW, 1);
     CHECK(recomp_runtime_ui_view_selected_row(ui) == 1);
+    // One option on two pages: both rows show it.
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_PAGE, 0);
+    CHECK(recomp_runtime_ui_view_page_row(ui, 1, &row) && !std::strcmp(row.label, "Feature again"));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_NEXT, 1);
+    CHECK(recomp_runtime_ui_view_page_row(ui, 1, &row));
+    char shown[32];
+    std::snprintf(shown, sizeof shown, "%s", row.value);
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_PAGE, 1);
+    CHECK(recomp_runtime_ui_view_page_row(ui, 1, &row) && !std::strcmp(row.value, shown));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_PREVIOUS, 1);
+    CHECK(recomp_runtime_ui_view_page_row(ui, 1, &row) && std::strcmp(row.value, shown));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_PAGE, 0);
+    CHECK(recomp_runtime_ui_view_page_row(ui, 1, &row) && std::strcmp(row.value, shown));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_NEXT, 1);
+    CHECK(!rui_psx::restart_pending());
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_PAGE, 1);
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_ROW, 1);
     g_netplay = 1; g_mod_sets = 0;
     in(R); in(L);
     CHECK(g_mod_sets == 0);
@@ -432,6 +450,11 @@ int main() {
     rui_psx::click(RECOMP_UI_PSX_MENU_HIT_BACK, 0);
     CHECK(p->is_open(p->ctx) && !recomp_runtime_ui_view_in_page(ui));
     rui_psx::click(RECOMP_UI_PSX_MENU_HIT_BACK, 0);
+    CHECK(!p->is_open(p->ctx));
+    // The close button leaves the menu from inside a page.
+    in(T);
+    CHECK(recomp_runtime_ui_view_in_page(ui));
+    rui_psx::click(RECOMP_UI_PSX_MENU_HIT_CLOSE, 0);
     CHECK(!p->is_open(p->ctx));
     p->detach(p->ctx);
     recomp_ui_psx_menu_set_look(nullptr);

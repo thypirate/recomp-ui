@@ -73,7 +73,8 @@ typedef struct RecompUiPsxMenuRow {
 } RecompUiPsxMenuRow;
 enum {  /* hit(): what is under a click; *index is the page or row */
     RECOMP_UI_PSX_MENU_HIT_NONE, RECOMP_UI_PSX_MENU_HIT_PAGE, RECOMP_UI_PSX_MENU_HIT_ROW,
-    RECOMP_UI_PSX_MENU_HIT_PREVIOUS, RECOMP_UI_PSX_MENU_HIT_NEXT, RECOMP_UI_PSX_MENU_HIT_BACK
+    RECOMP_UI_PSX_MENU_HIT_PREVIOUS, RECOMP_UI_PSX_MENU_HIT_NEXT, RECOMP_UI_PSX_MENU_HIT_BACK,
+    RECOMP_UI_PSX_MENU_HIT_CLOSE  /* closes the menu from any page; BACK leaves the page first */
 };
 typedef struct RecompUiPsxMenuLook {
     int width, height;

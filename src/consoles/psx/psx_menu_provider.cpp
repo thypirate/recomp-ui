@@ -226,9 +226,10 @@ int set_mod_row(int index, int v) {
     } else {
         live = g_host->mod_set(r.package, r.feature, nullptr, v ? "true" : "false");
     }
-    int &value = g_layout_values[(size_t)index];
-    if (live != 1 && at_restart(item_name(r), value, v)) status("Applies with a quick restart when you close the menu");
-    value = v;
+    const std::string name = item_name(r);
+    if (live != 1 && at_restart(name, g_layout_values[(size_t)index], v)) status("Applies with a quick restart when you close the menu");
+    for (size_t i = 0; i < g_layout.size(); ++i)  // a layout may show one option on two pages
+        if (!g_layout_rows[i]->key && item_name(*g_layout_rows[i]) == name) g_layout_values[i] = v;
     return 1;
 }
 
@@ -587,6 +588,7 @@ void step_page(int delta) {
 void click(int hit, int index) {
     if (!g_ui || !g_ui->open || hit == RECOMP_UI_PSX_MENU_HIT_NONE) return;
     if (hit == RECOMP_UI_PSX_MENU_HIT_BACK) { input(RECOMP_RUNTIME_UI_INPUT_BACK); return; }
+    if (hit == RECOMP_UI_PSX_MENU_HIT_CLOSE) { recomp_runtime_ui_close(g_ui); return; }
     if (hit == RECOMP_UI_PSX_MENU_HIT_PAGE) {
         if (index >= 0 && (size_t)index < g_ui->section_count) recomp_runtime_ui_enter_section(g_ui, (size_t)index);
         return;
