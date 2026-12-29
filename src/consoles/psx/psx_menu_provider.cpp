@@ -579,6 +579,37 @@ std::mutex &lock() {
 }
 RecompRuntimeUi *model() { return g_ui; }
 const RecompUiPsxMenuLook *look() { return g_look; }
+
+int stick_step(PsxMenuStickState &s, int which, int x, int y, bool open) {
+    const int ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+    const bool centre = ax <= 9000 && ay <= 9000;
+    // Another pad is inert until the owner's stick has returned to centre.
+    if (s.which != -1 && which != s.which) return -1;
+    if (centre) {
+        s.which = -1;
+        s.x = s.y = 0;
+        s.ready = true;
+        return -1;
+    }
+    s.which = which;
+    s.x = x;
+    s.y = y;
+    const int longer = ax > ay ? ax : ay;
+    if (!open) {
+        // A stick already pushed when the menu opens must centre first.
+        if (longer >= 16384) s.ready = false;
+        return -1;
+    }
+    if (longer < 16384 || !s.ready) return -1;
+    s.ready = false;
+    if (ax > ay) return x < 0 ? RECOMP_RUNTIME_UI_INPUT_LEFT : RECOMP_RUNTIME_UI_INPUT_RIGHT;
+    return y < 0 ? RECOMP_RUNTIME_UI_INPUT_UP : RECOMP_RUNTIME_UI_INPUT_DOWN;
+}
+
+void stick_removed(PsxMenuStickState &s, int which) {
+    if (s.which == which) s = PsxMenuStickState{};
+}
+
 bool restart_pending() { return g_restart != 0; }
 void step_page(int delta) {
     if (!g_ui || !g_ui->open || !g_ui->section_count) return;
