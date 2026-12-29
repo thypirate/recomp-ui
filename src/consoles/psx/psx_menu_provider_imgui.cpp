@@ -34,6 +34,7 @@ ImGuiContext *g_ctx = nullptr;   // GL thread
 bool g_gl_ready = false;
 uint64_t g_last_ns = 0;
 unsigned g_pad_held = 0;         // main thread
+PsxMenuStickState g_stick;       // main thread, left-stick menu navigation
 
 // The title's look: one texture holding the picture it painted. The few GL
 // calls it needs come from SDL, so no GL header or loader is involved.
@@ -205,6 +206,17 @@ int sdl_event(const void *p) {
             }
             if (in >= 0) recomp_runtime_ui_handle_input(ui, (RecompRuntimeUiInput)in, 1, 0);
         }
+        return 1;
+    }
+    if (e.type == SDL_EVENT_GAMEPAD_REMOVED) stick_removed(g_stick, (int)e.gdevice.which);
+    if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+        (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)) {
+        const int x = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? e.gaxis.value : g_stick.x;
+        const int y = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY ? e.gaxis.value : g_stick.y;
+        const int step = stick_step(g_stick, (int)e.gaxis.which, x, y, open);
+        // Closed: the state still tracks the stick, but the game gets the event.
+        if (!open) return 0;
+        if (step >= 0) recomp_runtime_ui_handle_input(ui, (RecompRuntimeUiInput)step, 1, 0);
         return 1;
     }
     if (!open) return 0;

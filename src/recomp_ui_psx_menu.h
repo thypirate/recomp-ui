@@ -13,7 +13,7 @@
  *     Disc: selected disc and Insert disc and resume (multi-disc titles,
  *     through the runtime's tray policy).
  *   - Opens with F10 or Ctrl+L, or Select + L3 on a controller; arrows,
- *     Enter/Space, Esc/Backspace, D-pad, Cross/Circle navigate.
+ *     Enter/Space, Esc/Backspace, D-pad or left stick, Cross/Circle navigate.
  *
  * psxrecomp uses this provider when the title registers none (recomp-ui is
  * the default). Chosen that way (PsxMenuHost.default_selection) it keeps the

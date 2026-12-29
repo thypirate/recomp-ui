@@ -139,6 +139,61 @@ static void in(int i) { recomp_ui_psx_menu_input(i); }
 enum { T = RECOMP_RUNTIME_UI_INPUT_TOGGLE, B = RECOMP_RUNTIME_UI_INPUT_BACK, U = RECOMP_RUNTIME_UI_INPUT_UP,
        D = RECOMP_RUNTIME_UI_INPUT_DOWN, L = RECOMP_RUNTIME_UI_INPUT_LEFT, R = RECOMP_RUNTIME_UI_INPUT_RIGHT,
        A = RECOMP_RUNTIME_UI_INPUT_ACCEPT };
+
+// Left-stick model: threshold, centre re-arm, axis choice, closed-menu latch
+// and pad ownership. 10000 is outside the 9000 centre but below the step point.
+static void test_stick_model() {
+    {
+        rui_psx::PsxMenuStickState s;
+        CHECK(rui_psx::stick_step(s, 1, 16383, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, 16384, 0, true) == R);
+        CHECK(rui_psx::stick_step(s, 1, 16384, 0, true) == -1);  // no repeat
+        CHECK(rui_psx::stick_step(s, 1, 10000, 0, true) == -1); // not a centre
+        CHECK(rui_psx::stick_step(s, 1, 16384, 0, true) == -1); // still no re-arm
+        CHECK(rui_psx::stick_step(s, 1, 9000, 9000, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, 16384, 0, true) == R);
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, -16384, 0, true) == L);
+    }
+    {
+        rui_psx::PsxMenuStickState s;
+        CHECK(rui_psx::stick_step(s, 1, 16384, 20000, true) == D);
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, 20000, 16384, true) == R);
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, -16384, -16384, true) == U); // equal: vertical
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, 16384, 16384, true) == D);  // equal: vertical
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, -20000, 16384, true) == L);
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, 16384, -20000, true) == U);
+    }
+    {
+        rui_psx::PsxMenuStickState s;
+        CHECK(rui_psx::stick_step(s, 1, 20000, 0, false) == -1); // closed: no step
+        CHECK(rui_psx::stick_step(s, 1, 20000, 0, true) == -1);  // already pushed on open
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 1, 20000, 0, true) == R);
+        CHECK(rui_psx::stick_step(s, 2, 0, 20000, true) == -1);  // other pad ignored
+        CHECK(rui_psx::stick_step(s, 1, 0, 0, true) == -1);
+        CHECK(rui_psx::stick_step(s, 2, 0, 20000, true) == D);   // now it owns the stick
+    }
+    {
+        rui_psx::PsxMenuStickState s;
+        CHECK(rui_psx::stick_step(s, 1, 10000, 0, false) == -1);
+        CHECK(rui_psx::stick_step(s, 1, 16384, 0, true) == R);   // below step while closed is fine
+    }
+    {
+        rui_psx::PsxMenuStickState s;
+        CHECK(rui_psx::stick_step(s, 1, 0, 20000, true) == D);
+        rui_psx::stick_removed(s, 2);                            // another pad leaves: no change
+        CHECK(rui_psx::stick_step(s, 2, 0, 20000, true) == -1);
+        rui_psx::stick_removed(s, 1);                            // unplugged while pushed
+        CHECK(rui_psx::stick_step(s, 2, 0, 20000, true) == D);
+    }
+}
+
 // Navigate with the menu's own inputs to a row by section name and item key.
 static bool go(const char *section, const char *key) {
     RecompRuntimeUi *ui = rui_psx::model();
@@ -157,6 +212,7 @@ static bool go(const char *section, const char *key) {
 int main() {
     const PsxMenuProvider *p = recomp_ui_psx_menu_provider();
     CHECK(p && p->abi_version == PSX_MENU_ABI_VERSION && !std::strcmp(p->name, "recomp-ui"));
+    test_stick_model();
 
 #if defined(PSX_MENU_HOST_HAS_DEFAULT_SELECTION)
     // Chosen by default for a single-disc title: keep its presentation.
