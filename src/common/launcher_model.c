@@ -568,7 +568,7 @@ void launcher_model_init(LauncherModel* m,
         m->has_turbo_loads      = game->has_turbo_loads != 0;
         // game->has_fullscreen_toggle is deliberately NOT read: the Fullscreen
         // row is universal (drawn for every console) — see recomp_launcher.h.
-        m->has_bios             = game->has_bios != 0;
+        m->has_bios             = game->has_bios != 0 && !game->prepare_without_bios;
         m->bios_name            = game->bios_name;
         m->bios_patterns        = game->num_bios_patterns > 0 ? game->bios_patterns : NULL;
         m->num_bios_patterns    = m->bios_patterns ? game->num_bios_patterns : 0;
@@ -644,6 +644,8 @@ void launcher_model_init(LauncherModel* m,
             m->prepare_disc_note    = game->prepare_disc_note;
             m->prepare_section_title = game->prepare_section_title;
             m->prepare_busy_status  = game->prepare_busy_status;
+            m->prepare_cancel_cb    = game->prepare_cancel;
+            m->prepare_wait_note    = game->prepare_wait_note;
             m->prepare_success_status = game->prepare_success_status;
             m->rebuild_busy_status  = game->rebuild_busy_status;
             m->rebuild_success_status = game->rebuild_success_status;
@@ -671,6 +673,8 @@ void launcher_model_init(LauncherModel* m,
             m->prepare_disc_note = NULL;
             m->prepare_section_title = NULL;
             m->prepare_busy_status = NULL;
+            m->prepare_cancel_cb = NULL;
+            m->prepare_wait_note = NULL;
             m->prepare_success_status = NULL;
             m->rebuild_busy_status = NULL;
             m->rebuild_success_status = NULL;
@@ -4717,7 +4721,19 @@ void launcher_model_start_prepare_disc(LauncherModel* m, const char* source_path
               (m->prepare_busy_status && m->prepare_busy_status[0])
                   ? m->prepare_busy_status
                   : "Preparing disc image…");
+    m->setup_cancel_requested = false;
     prep_spawn_thread(m);
+}
+
+bool launcher_model_can_cancel_prepare(const LauncherModel* m) {
+    return m && m->setup_preparing && m->prepare_cancel_cb && g_prep_job.m == m &&
+           g_prep_job.kind == PREP_JOB_PREPARE;
+}
+
+void launcher_model_cancel_prepare(LauncherModel* m) {
+    if (!launcher_model_can_cancel_prepare(m) || m->setup_cancel_requested) return;
+    m->setup_cancel_requested = true;
+    m->prepare_cancel_cb();
 }
 
 void launcher_model_import_mod_resource(LauncherModel* m, const char* package_id,
