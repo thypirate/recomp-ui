@@ -17087,7 +17087,9 @@ void draw_setup_wizard_modal(LauncherModel* m, const LauncherTheme& th) {
         /* Keep the note as one wrapped TextColored block — SameLine +
          * TextLinkOpenURL after a wrapped line leaves a huge empty gap in
          * BeginPopupModal (Windows first-run wizard regression). */
-        ImGui::TextColored(col(th.text_muted),
+        if (m->setup_disc_help && m->setup_disc_help[0])
+            ImGui::TextColored(col(th.text_muted), "%s", m->setup_disc_help);
+        else ImGui::TextColored(col(th.text_muted),
             "NOTE: psxrecomp games require a .cue + .bin dump of the disc, "
             "a .chd compressed dump, or an official re-release image (.car, "
             "e.g. from the Steam Special Edition). "

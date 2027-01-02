@@ -646,6 +646,7 @@ void launcher_model_init(LauncherModel* m,
             m->prepare_busy_status  = game->prepare_busy_status;
             m->prepare_cancel_cb    = game->prepare_cancel;
             m->prepare_wait_note    = game->prepare_wait_note;
+            m->setup_disc_help      = game->setup_disc_help;
             m->prepare_success_status = game->prepare_success_status;
             m->rebuild_busy_status  = game->rebuild_busy_status;
             m->rebuild_success_status = game->rebuild_success_status;
@@ -675,6 +676,7 @@ void launcher_model_init(LauncherModel* m,
             m->prepare_busy_status = NULL;
             m->prepare_cancel_cb = NULL;
             m->prepare_wait_note = NULL;
+            m->setup_disc_help = NULL;
             m->prepare_success_status = NULL;
             m->rebuild_busy_status = NULL;
             m->rebuild_success_status = NULL;

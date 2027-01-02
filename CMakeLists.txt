@@ -290,6 +290,13 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_disc_image_row.py"
                 "${CMAKE_CURRENT_SOURCE_DIR}")
+        # The host's own text under "Disc image", for a host that reads fewer
+        # formats than the default text names.
+        add_test(
+            NAME recomp-ui-setup-disc-help
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_setup_disc_help.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}")
     else()
         message(WARNING
             "Python3 not found: recomp-ui-no-raw-pickers picker-API guard is "
