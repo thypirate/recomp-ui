@@ -48,6 +48,7 @@
 #include "launcher_mod_button.h"
 #include "launcher_player_tabs.h" // the dashboard tab strips
 #include "launcher_cover.h"       // the cover button: fetch, check, save
+#include "launcher_update.h"      // the notice that a newer release is out
 #if defined(LNG_SDL3)
   #include "imgui_impl_sdl3.h"
   #define LNG_ImplSDL_InitForOpenGL  ImGui_ImplSDL3_InitForOpenGL
@@ -15928,6 +15929,32 @@ const LauncherPanel kPanelRegistry[] = {
     { nullptr,              LNG_VIEW_DASHBOARD,  0,             nullptr,      nullptr },   // sentinel
 };
 
+// The notice of a newer release, in the free strip above the footer's
+// checkboxes. The footer has a fixed height, so the line can appear while the
+// player is choosing and moves nothing.
+static void draw_update_notice(ImVec2 origin, float right, const LauncherTheme& th) {
+    const char* version = launcher_update_shown();
+    if (!version[0]) return;
+    char text[128];
+    std::snprintf(text, sizeof(text), ui_text("Version %s is out."), version);
+    const char* see = ui_text("See what is new");
+    const char* skip = ui_text("Skip this version");
+    const float pad = ImGui::GetStyle().FramePadding.x * 2.0f, gap = px(10.0f);
+    const float need = ImGui::CalcTextSize(text).x + ImGui::CalcTextSize(see).x + ImGui::CalcTextSize(skip).x +
+                       pad * 2.0f + gap * 2.0f;
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + px(7.0f)));
+    ImGui::TextColored(col(th.accent), "%s", text);
+    ImGui::SameLine(0, gap);
+    if (ImGui::SmallButton(see)) {
+        char page[256];
+        if (launcher_update_shown_page(page, sizeof(page))) SDL_OpenURL(page);
+    }
+    // A narrow window keeps the button that matters.
+    if (origin.x + need > right) return;
+    ImGui::SameLine(0, gap);
+    if (ImGui::SmallButton(skip)) launcher_update_skip_shown();
+}
+
 // Footer: a fixed-height band with the neon divider pinned to its TOP and the
 // CTA vertically centred inside it. Laid out from an explicit origin (not the
 // running cursor) so it is pixel-identical on every view and the CTA's glow
@@ -15950,6 +15977,8 @@ void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
     const float cta_y  = band_y + (band_h - play_h) * 0.5f;
 
     const ImVec2 win = ImGui::GetWindowPos();
+    if (m->view == LNG_VIEW_DASHBOARD)
+        draw_update_notice(origin, origin.x + fullw - play_w - px(24.0f), th);
     if (m->view == LNG_VIEW_DASHBOARD && !is_ps2_host(m)) {
         if (!s_host_controls || !s_host_controls->hide_skip_launcher) {
         bool skip = m->s.skip_launcher != 0;
@@ -18867,6 +18896,8 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
         if (!first_present_marked) {
             launcher_boot_timing_mark("rui:first_swap");
             first_present_marked = true;
+        } else {
+            launcher_update_tick((long long)std::time(nullptr));
         }
     }
 

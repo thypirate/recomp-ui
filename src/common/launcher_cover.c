@@ -318,9 +318,10 @@ static int cover_cmd_arg(wchar_t* cmd, size_t cap, size_t* len, const wchar_t* a
 }
 
 /* Starts `tool` hidden with the fixed argument list and waits for it.
- * Returns 1 when it ran and ended with exit code 0. */
-static int cover_run_tool(const wchar_t* tool, const char* url, const char* dest,
-                          const char* code_path) {
+ * Returns 1 when it ran and ended with exit code 0. `head` asks for the
+ * headers only and adds the address that answered to the code file. */
+static int cover_run_curl(const wchar_t* tool, const char* url, const char* dest,
+                          const char* code_path, int head) {
     static const wchar_t* const fixed[] = {L"-s", L"-S", L"-L", L"--max-time", L"20", L"--proto",
                                            L"=https", L"--proto-redir", L"=https", L"-o"};
     wchar_t cmd[4096];
@@ -349,7 +350,9 @@ static int cover_run_tool(const wchar_t* tool, const char* url, const char* dest
     }
     if (!cover_cmd_arg(cmd, sizeof(cmd) / sizeof(cmd[0]), &len, wdest) ||
         !cover_cmd_arg(cmd, sizeof(cmd) / sizeof(cmd[0]), &len, L"-w") ||
-        !cover_cmd_arg(cmd, sizeof(cmd) / sizeof(cmd[0]), &len, L"%{http_code}") ||
+        !cover_cmd_arg(cmd, sizeof(cmd) / sizeof(cmd[0]), &len,
+                       head ? L"%{http_code} %{url_effective}" : L"%{http_code}") ||
+        (head && !cover_cmd_arg(cmd, sizeof(cmd) / sizeof(cmd[0]), &len, L"-I")) ||
         !cover_cmd_arg(cmd, sizeof(cmd) / sizeof(cmd[0]), &len, wurl))
         return 0;
 
@@ -461,10 +464,11 @@ static char** cover_host_env(void) {
 }
 
 /* Starts `tool` with the fixed argument list and waits for it. Returns 1 when
- * it ran and ended with exit code 0. */
-static int cover_run_tool(const char* tool, const char* url, const char* dest,
-                          const char* code_path) {
-    char* argv[16];
+ * it ran and ended with exit code 0. `head` asks for the headers only and adds
+ * the address that answered to the code file. */
+static int cover_run_curl(const char* tool, const char* url, const char* dest,
+                          const char* code_path, int head) {
+    char* argv[18];
 #if !defined(__ANDROID__) || __ANDROID_API__ >= 28
     posix_spawn_file_actions_t actions;
 #endif
@@ -490,7 +494,8 @@ static int cover_run_tool(const char* tool, const char* url, const char* dest,
     argv[i++] = (char*)"-o";
     argv[i++] = (char*)dest;
     argv[i++] = (char*)"-w";
-    argv[i++] = (char*)"%{http_code}";
+    argv[i++] = (char*)(head ? "%{http_code} %{url_effective}" : "%{http_code}");
+    if (head) argv[i++] = (char*)"-I";
     argv[i++] = (char*)url;
     argv[i] = NULL;
 
@@ -562,6 +567,11 @@ static int cover_run_tool(const char* tool, const char* url, const char* dest,
 
 #endif
 
+static int cover_run_tool(const cover_tool_char* tool, const char* url, const char* dest,
+                          const char* code_path) {
+    return cover_run_curl(tool, url, dest, code_path, 0);
+}
+
 /* One request with the given tool. The tool is a parameter so that this part
  * has no fixed path in it. */
 static int cover_fetch_with(const cover_tool_char* tool, const char* url, const char* dest) {
@@ -592,6 +602,40 @@ int launcher_cover_fetch_curl(void* ctx, const char* url, const char* dest) {
 int launcher_cover_tool_available(void) {
     cover_tool_char tool[COVER_TOOL_CAP];
     return cover_tool_path(tool, COVER_TOOL_CAP);
+}
+
+int launcher_cover_final_url_curl(void* ctx, const char* url, const char* scratch,
+                                  char* out, size_t cap) {
+#ifdef _WIN32
+    static const char nowhere[] = "NUL";
+#else
+    static const char nowhere[] = "/dev/null";
+#endif
+    cover_tool_char tool[COVER_TOOL_CAP];
+    char text[COVER_URL_CAP + 8];
+    size_t got = 0;
+    int ran;
+    FILE* f;
+
+    (void)ctx;
+    if (!out || !cap) return 0;
+    out[0] = '\0';
+    if (!cover_url_is_plain(url) || !scratch || !scratch[0] || strlen(scratch) >= COVER_PATH_CAP ||
+        !cover_tool_path(tool, COVER_TOOL_CAP))
+        return 0;
+    remove(scratch);
+    ran = cover_run_curl(tool, url, nowhere, scratch, 1);
+    f = fopen(scratch, "rb");
+    if (f) {
+        got = fread(text, 1, sizeof(text) - 1, f);
+        fclose(f);
+    }
+    remove(scratch);
+    text[got] = '\0';
+    if (!ran || got == sizeof(text) - 1 || strncmp(text, "200 ", 4) != 0) return 0;
+    if (!cover_url_is_plain(text + 4) || strlen(text + 4) >= cap) return 0;
+    memcpy(out, text + 4, strlen(text + 4) + 1);
+    return 1;
 }
 
 /* ---- one whole fetch ---- */

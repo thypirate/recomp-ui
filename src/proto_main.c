@@ -14,6 +14,7 @@
 #include "launcher_platform.h"
 #include "launcher_profile.h"
 #include "launcher_theme.h"
+#include "launcher_update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -984,6 +985,13 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    /* LNG_DEMO_UPDATE=owner/name,1.2.3,FOLDER previews the notice of a newer
+     * release. Put newest= and a fresh last_try= in FOLDER/launcher-update.ini
+     * to see it without a request. */
+    const char* update = SDL_getenv("LNG_DEMO_UPDATE");
+    char update_repo[128], update_version[32], update_dir[512];
+    if (update && sscanf(update, "%127[^,],%31[^,],%511[^\n]", update_repo, update_version, update_dir) == 3)
+        (void)launcher_update_open(update_repo, update_version, update_dir, NULL, NULL);
     LngAction act = launcher_backend_run(&plat, &model, &theme);
     launcher_platform_close(&plat);
     launcher_model_release(&model);

@@ -496,6 +496,22 @@ The cover is saved into the folder of the host's settings file
 (`GameInfo.config_path`; a bare file name resolves to the current folder when
 the launcher opens). Without a settings file the button is disabled.
 
+#### Notice of a newer release
+
+With `GameInfo.update_repo` (`"owner/name"` on GitHub) and `GameInfo.update_version`
+(the running version, as `1.2.3`), the dashboard shows "Version 1.3.0 is out." above
+the footer only when a newer full release exists. "See what is new" opens the newest
+release's page. "Skip this version" hides the line until the next version. The General
+page has a switch for the player.
+
+The request goes to `https://github.com/<owner>/<name>/releases/latest` at most once
+in 24 hours, on a worker thread, after the window is drawn. It reads only the version
+from the address that GitHub redirects to. Nothing is downloaded. No answer or an odd
+answer shows nothing. The state is in `launcher-update.ini`, beside the host's settings
+file. Without a folder that can be written there is no request. An unusable repository
+or version (such as `dev`) turns everything off. `RECOMP_UPDATE_CHECK=0` in the
+environment does too.
+
 ### In-game settings overlay
 
 [`src/recomp_runtime_ui.h`](src/recomp_runtime_ui.h) is the separate runtime

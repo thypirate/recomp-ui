@@ -360,5 +360,11 @@ static void draw_psx_settings_page(LauncherModel* m,const LauncherTheme& th,int 
         for (const auto& heading:headings) { ImGui::TableNextColumn(); psx_heading_card(m,kPages[page],heading); }
         ImGui::EndTable();
     }
+    if (page==PSX_SETTINGS_GENERAL && launcher_update_active()) {
+        bool on=launcher_update_enabled()!=0;
+        ImGui::Spacing();
+        if (ImGui::Checkbox(ui_text("Tell me when a new version is out"),&on)) launcher_update_set_enabled(on);
+        ImGui::TextDisabled("%s",ui_text("Asks GitHub at most once a day. Nothing is downloaded or installed."));
+    }
     g_psx_compact_settings=false;
 }

@@ -861,6 +861,20 @@ if(BUILD_TESTING)
         COMMAND $<TARGET_FILE:recomp-ui-launcher-cover-test>
                 ${CMAKE_CURRENT_BINARY_DIR})
 
+    # The notice of a newer release, with fake answers. No network.
+    add_executable(recomp-ui-launcher-update-test
+        tests/launcher_update_test.c
+        src/common/launcher_update.c
+        src/common/launcher_cover.c)
+    target_include_directories(recomp-ui-launcher-update-test PRIVATE src src/common)
+    if(UNIX)
+        target_link_libraries(recomp-ui-launcher-update-test PRIVATE Threads::Threads)
+    endif()
+    add_test(
+        NAME recomp-ui-launcher-update
+        COMMAND $<TARGET_FILE:recomp-ui-launcher-update-test>
+                ${CMAKE_CURRENT_BINARY_DIR})
+
     if(UNIX AND NOT APPLE AND NOT ANDROID)
         add_executable(recomp-ui-launcher-cover-api24-test tests/launcher_cover_test.c)
         target_include_directories(recomp-ui-launcher-cover-api24-test PRIVATE src src/common)
@@ -1301,6 +1315,8 @@ if(BUILD_TESTING)
         src/consoles/psx/psx_start_from.cpp
         src/common/launcher_theme_overrides.c
         src/common/launcher_assets_dir.c
+        src/common/launcher_update.c
+        src/common/launcher_cover.c
         src/common/launcher_model.c
         src/common/crc32.c
         src/common/sha1.c
@@ -1324,6 +1340,8 @@ if(BUILD_TESTING)
         src/consoles/psx/psx_start_from.cpp
         src/common/launcher_theme_overrides.c
         src/common/launcher_assets_dir.c
+        src/common/launcher_update.c
+        src/common/launcher_cover.c
         src/common/launcher_model.c
         src/common/crc32.c
         src/common/sha1.c
