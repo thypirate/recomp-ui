@@ -15942,17 +15942,23 @@ static void draw_update_notice(ImVec2 origin, float right, const LauncherTheme& 
     const float pad = ImGui::GetStyle().FramePadding.x * 2.0f, gap = px(10.0f);
     const float need = ImGui::CalcTextSize(text).x + ImGui::CalcTextSize(see).x + ImGui::CalcTextSize(skip).x +
                        pad * 2.0f + gap * 2.0f;
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + px(7.0f)));
+    // Low buttons, but not SmallButton: it has no room above and below the
+    // text, and a font that sits low then touches the border.
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, px(2.5f)));
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + px(4.5f)));
+    ImGui::AlignTextToFramePadding();
     ImGui::TextColored(col(th.accent), "%s", text);
     ImGui::SameLine(0, gap);
-    if (ImGui::SmallButton(see)) {
+    if (ImGui::Button(see)) {
         char page[256];
         if (launcher_update_shown_page(page, sizeof(page))) SDL_OpenURL(page);
     }
     // A narrow window keeps the button that matters.
-    if (origin.x + need > right) return;
-    ImGui::SameLine(0, gap);
-    if (ImGui::SmallButton(skip)) launcher_update_skip_shown();
+    if (origin.x + need <= right) {
+        ImGui::SameLine(0, gap);
+        if (ImGui::Button(skip)) launcher_update_skip_shown();
+    }
+    ImGui::PopStyleVar();
 }
 
 // Footer: a fixed-height band with the neon divider pinned to its TOP and the
