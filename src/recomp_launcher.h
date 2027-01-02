@@ -3119,7 +3119,21 @@ typedef struct RecompLauncherCGameInfo {
     /* Optional runtime shortcut names indexed by SDL scancode. Returned names
      * must outlive the launcher call. The launcher zeroes the array first. */
     void (*keyboard_shortcuts)(const char* config_path, const char** names, size_t count);
+    /* ---- a long prepare the player may stop (appended) --------------------
+     * prepare_cancel: the progress window of prepare_with_progress gets a
+     * Cancel button, and closing the launcher window stops the job too. Called
+     * once per job on the UI thread. It must only ask the worker to stop and
+     * return at once; prepare_with_progress then returns 0 and a reason. The
+     * chained rebuild has no Cancel. NULL keeps the job unstoppable.
+     * prepare_wait_note: the text under the title of that window, instead of
+     * "Please wait ... Do not close this window." Borrowed. NULL => default.
+     * prepare_without_bios: 1 = the job needs no BIOS, so the setup shows no
+     * BIOS step whatever has_bios says. */
+    void (*prepare_cancel)(void);
+    const char* prepare_wait_note;
+    int prepare_without_bios;
 } RecompLauncherCGameInfo;
+#define RECOMP_LAUNCHER_HAS_PREPARE_CANCEL 1
 #define RECOMP_LAUNCHER_HAS_KEYBOARD_SHORTCUT_NAMES 1
 #define RECOMP_LAUNCHER_HAS_VIRTUAL_BUTTONS 1
 #define RECOMP_LAUNCHER_HAS_HOST_CARD_PATHS 1

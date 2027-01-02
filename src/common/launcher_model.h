@@ -380,6 +380,8 @@ typedef struct {
     const char* prepare_disc_note;    // borrowed; NULL => default help
     const char* prepare_section_title;   // borrowed; NULL => "Convert raw dump…"
     const char* prepare_busy_status;     // borrowed; NULL => "Preparing disc image…"
+    void      (*prepare_cancel_cb)(void); // NULL => a running prepare cannot be stopped
+    const char* prepare_wait_note;       // borrowed; NULL => "Please wait ..."
     const char* prepare_success_status;  // borrowed; NULL => "Disc ready."
     const char* rebuild_busy_status;     // borrowed; NULL => "Building game…"
     const char* rebuild_success_status;  // borrowed; NULL => "Build complete."
@@ -769,6 +771,7 @@ typedef struct {
     /* Play blocked because saved BIOS is not linked — offer Generate / OpenBIOS. */
     bool      bios_play_modal_open;
     bool      setup_preparing;       // prepare/rebuild/toolchain job in flight
+    bool      setup_cancel_requested; // the player asked the running prepare to stop
     /* PLAY was pressed and the launch work has not run yet (LngLaunchPending).
      * The work (image preparation, the mod commit) blocks the frame it runs
      * in, for seconds on some hosts, so it runs one frame after the button
@@ -1681,6 +1684,10 @@ bool launcher_model_bios_missing(const LauncherModel* m);
 // or a job is already running. On success adopts the resulting disc path.
 // When rebuild_after_prepare is set, automatically chains into rebuild.
 void launcher_model_start_prepare_disc(LauncherModel* m, const char* source_path);
+// True while a prepare runs that the host can stop (prepare_cancel).
+bool launcher_model_can_cancel_prepare(const LauncherModel* m);
+// Ask it to stop, once. The job still ends through poll_prepare_disc.
+void launcher_model_cancel_prepare(LauncherModel* m);
 /* Validate/apply before changing a host-backed slot. Failure leaves its
  * previous configuration intact and stores the host's actionable error. */
 bool launcher_model_set_peripheral(LauncherModel* m, int slot,

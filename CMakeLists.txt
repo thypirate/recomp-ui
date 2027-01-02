@@ -740,6 +740,23 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_BINARY_DIR}/setup-refusal-verdict-test")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/setup-refusal-verdict-test")
 
+    # A prepare that the player can stop: Cancel, once, then the host's reason.
+    add_executable(recomp-ui-launcher-prepare-cancel-test
+        tests/launcher_prepare_cancel_test.c
+        src/common/crc32.c
+        src/common/sha1.c
+        src/common/sha256.c
+        src/common/ips_patch.c
+        src/consoles/psx/memcard_format.c)
+    target_include_directories(recomp-ui-launcher-prepare-cancel-test PRIVATE
+        src src/common src/consoles/psx)
+    target_link_libraries(recomp-ui-launcher-prepare-cancel-test PRIVATE ${RUI_SDL_TARGET})
+    add_test(
+        NAME recomp-ui-launcher-prepare-cancel
+        COMMAND $<TARGET_FILE:recomp-ui-launcher-prepare-cancel-test>
+                "${CMAKE_CURRENT_BINARY_DIR}/prepare-cancel-test")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/prepare-cancel-test")
+
     # Per-seat pad_mode resolution: a locked mode (game.toml lock_mode) must
     # survive the keyboard-has-no-sticks presentation default, because the
     # selector that could undo it is hidden. Same include-the-TU shape as the

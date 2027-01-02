@@ -16384,14 +16384,20 @@ static void draw_setup_progress_modal(LauncherModel* m, const LauncherTheme& th)
     const char* job =
         (m->setup_progress_title[0])
             ? m->setup_progress_title
+            : (m->prepare_wait_note && m->prepare_section_title && m->prepare_section_title[0])
+            ? m->prepare_section_title
             : ((m->prepare_disc_label && m->prepare_disc_label[0])
                    ? m->prepare_disc_label
                    : "Setup");
     ImGui::TextColored(col(th.accent), "%s", job);
     ImGui::PushTextWrapPos(wrap_x);
-    ImGui::TextColored(col(th.text_muted),
-                       "Please wait — %s is working. Do not close this window.",
-                       game);
+    const bool can_cancel = launcher_model_can_cancel_prepare(m);
+    if (can_cancel && m->prepare_wait_note && m->prepare_wait_note[0])
+        ImGui::TextColored(col(th.text_muted), "%s", m->prepare_wait_note);
+    else
+        ImGui::TextColored(col(th.text_muted),
+                           "Please wait — %s is working. Do not close this window.",
+                           game);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(14)));
 
@@ -16443,6 +16449,15 @@ static void draw_setup_progress_modal(LauncherModel* m, const LauncherTheme& th)
                           ? m->setup_prepare_fraction
                           : m->setup_prepare_pulse;
     ImGui::ProgressBar(bar, ImVec2(-1.0f, px(14)), "");
+
+    if (can_cancel) {
+        ImGui::Dummy(ImVec2(0, px(10)));
+        const bool asked = m->setup_cancel_requested;
+        ImGui::BeginDisabled(asked);
+        if (ImGui::Button(asked ? "Stopping…" : "Cancel", ImVec2(px(120), px(32))))
+            launcher_model_cancel_prepare(m);
+        ImGui::EndDisabled();
+    }
 
     if (m->setup_error[0]) {
         ImGui::Dummy(ImVec2(0, px(8)));
@@ -18610,7 +18625,10 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
             if (ev.type == SDL_EVENT_QUIT || ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
                 if (launch_commit.job.pending()) launch_commit.close_requested = true;
                 else if (save_import.job.pending()) save_import.close_requested = true;
-                else p->should_quit = true;
+                else {
+                    p->should_quit = true;
+                    launcher_model_cancel_prepare(m); /* no-op unless the host can stop it */
+                }
             }
             if (provider_job_pending()) {
                 LNG_ImplSDL_ProcessEvent(&ev);
