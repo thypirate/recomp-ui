@@ -382,6 +382,7 @@ typedef struct {
     const char* prepare_busy_status;     // borrowed; NULL => "Preparing disc image…"
     void      (*prepare_cancel_cb)(void); // NULL => a running prepare cannot be stopped
     const char* prepare_wait_note;       // borrowed; NULL => "Please wait ..."
+    const char* setup_disc_help;         // borrowed; NULL => the default PSX text
     const char* prepare_success_status;  // borrowed; NULL => "Disc ready."
     const char* rebuild_busy_status;     // borrowed; NULL => "Building game…"
     const char* rebuild_success_status;  // borrowed; NULL => "Build complete."

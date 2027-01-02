@@ -3141,8 +3141,14 @@ typedef struct RecompLauncherCGameInfo {
      * environment turns it off for one start. Appended for ABI stability. */
     const char* update_repo;
     const char* update_version;
+    /* The text under "Disc image" in a PlayStation setup, for a host that does
+     * not read every format the default text names. Borrowed. NULL/"" =>
+     * default. A multi-disc set keeps its own note. Appended for ABI
+     * stability. */
+    const char* setup_disc_help;
 } RecompLauncherCGameInfo;
 #define RECOMP_LAUNCHER_HAS_UPDATE_NOTICE 1
+#define RECOMP_LAUNCHER_HAS_SETUP_DISC_HELP 1
 #define RECOMP_LAUNCHER_HAS_PREPARE_CANCEL 1
 #define RECOMP_LAUNCHER_HAS_KEYBOARD_SHORTCUT_NAMES 1
 #define RECOMP_LAUNCHER_HAS_VIRTUAL_BUTTONS 1
