@@ -19,6 +19,7 @@
 #include "launcher_settings.h"
 #include "launcher_theme.h"
 #include "launcher_theme_overrides.h"
+#include "launcher_update.h"
 #include "launcher_window_size.h"
 
 #include <stdio.h>
@@ -243,7 +244,12 @@ static int run_launcher(SDL_Window* borrowed_window,
     LauncherTheme theme = launcher_theme_for_game(game ? game->theme : NULL);
 
     launcher_backend_set_assets_directory(assets_dir);   /* contract: launcher_assets_dir.h */
+    /* Not in session: the player is in the middle of a game there. */
+    (void)launcher_update_open(game && !game->in_session ? game->update_repo : NULL,
+                               game ? game->update_version : NULL,
+                               launcher_model_user_dir(&model), NULL, NULL);
     LngAction act = launcher_backend_run(&plat, &model, &theme);
+    launcher_update_close();
     launcher_backend_set_assets_directory(NULL);
 
     /* A close/scripted quit may arrive during import. Keep the borrowed host

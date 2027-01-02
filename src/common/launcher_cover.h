@@ -85,6 +85,14 @@ int launcher_cover_fetch_curl(void* ctx, const char* url, const char* dest);
  * searches PATH for an executable file named curl. */
 int launcher_cover_tool_available(void);
 
+/* Where `url` leads: the same curl and the same limits, but it asks for the
+ * headers only (-I) and downloads nothing. Writes the address that answered
+ * 200, after all redirects, to `out`. Returns 1, or 0 on any failure, on any
+ * other answer, and when that address is not a plain https one. `scratch` is a
+ * file in a writable folder; it is overwritten and removed. */
+int launcher_cover_final_url_curl(void* ctx, const char* url, const char* scratch,
+                                  char* out, size_t cap);
+
 /* One whole fetch, on the calling thread. Tries serials[0..n-1] in order and
  * skips the ones that do not normalise and the duplicates. The first that is
  * saved AND passes launcher_cover_check_file wins. The download goes to

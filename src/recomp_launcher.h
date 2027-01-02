@@ -3132,7 +3132,17 @@ typedef struct RecompLauncherCGameInfo {
     void (*prepare_cancel)(void);
     const char* prepare_wait_note;
     int prepare_without_bios;
+    /* Optional notice of a newer release (launcher_update.h). The project on
+     * GitHub as "owner/name" and the running version as "1.2.3"; both borrowed
+     * for the launcher call. The launcher then asks GitHub at most once a day
+     * for the newest full release, with a switch for the player. Nothing is
+     * downloaded. Either one NULL/""/unusable: no request and no setting, and
+     * a version such as "dev" counts as unusable. RECOMP_UPDATE_CHECK=0 in the
+     * environment turns it off for one start. Appended for ABI stability. */
+    const char* update_repo;
+    const char* update_version;
 } RecompLauncherCGameInfo;
+#define RECOMP_LAUNCHER_HAS_UPDATE_NOTICE 1
 #define RECOMP_LAUNCHER_HAS_PREPARE_CANCEL 1
 #define RECOMP_LAUNCHER_HAS_KEYBOARD_SHORTCUT_NAMES 1
 #define RECOMP_LAUNCHER_HAS_VIRTUAL_BUTTONS 1
